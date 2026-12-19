@@ -11,7 +11,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const when = ts => new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const longDate = ts => new Date(ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 const todayISO = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const BUILD = '2026-12-18 n';
+const BUILD = '2026-12-18 o';
 const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors LLC', a1: '660 Cottonmouth Drive', a2: 'Osteen, FL 32764', phone: '(407) 505-8895', email: 'admin@zarchelectric.com' };
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
@@ -248,6 +248,9 @@ function setTab(t) {
   render(); window.scrollTo(0, 0);
 }
 function render() {
+  try { render0(); } catch (e) { view.innerHTML = `<div class="card warn"><b>Something went wrong:</b> ${esc(e.message)}<br>App version ${BUILD}. Close and reopen the app, then tell Claude this message.</div>`; }
+}
+function render0() {
   $('#whoami').textContent = user;
   if (!user) return renderWho();
   ({ summary: renderSummary, estimates: renderEstimates, jobs: renderJobs,
@@ -493,9 +496,9 @@ function renderBills() {
   const list = db.costs.filter(c => c.source === 'bill').sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const owed = r2(list.filter(c => !c.paid).reduce((s, c) => s + num(c.amount), 0));
   view.innerHTML = `<h2>Bills</h2>
-    <div class="btns nomt"><button class="btn" data-action="bill-new">+ Create bill</button><button class="btn ghost" data-action="bill-upload">Upload bill</button></div>
+    <div class="btns nomt"><button class="btn" data-action="bill-new">+ Create bill</button><button class="btn ghost" data-action="bill-upload">Import bill</button></div>
     <input type="file" id="billup" accept="image/*,.csv,text/csv" hidden>
-    <p class="mute">Upload a photo of a bill, or a CSV with many bills (date, vendor, amount, job, po, overhead, note). <a class="lnk" data-action="bills-template">Get the CSV template</a></p>` +
+    <p class="mute">Import a photo of a bill, or a CSV with many bills (date, vendor, amount, job, po, overhead, note). <a class="lnk" data-action="bills-template">Get the CSV template</a></p>` +
     (list.length ? `<div class="card totals"><div class="t"><span>Unpaid bills</span><span>${money(owed)}</span></div></div>` : '') +
     (list.length ? list.map(c => `<div class="card" data-action="bill-open" data-id="${esc(c.id)}"><div class="row between"><div><b>${esc(c.vendor || 'Vendor')}</b> ${c.paid ? '<span class="pill">Paid</span>' : '<span class="pill warnp">Unpaid</span>'}</div><div class="big">${money(c.amount)}</div></div><div>${esc(c.overhead || !c.jobId ? 'Overhead' : jobLabel(c.jobId))}${c.poId ? ' &middot; ' + esc(poOf(c.poId).number || '') : ''}</div><div class="mute">${esc(c.date || '')}${c.ref ? ' &middot; #' + esc(c.ref) : ''}${c.note ? ' &middot; ' + esc(c.note.slice(0, 60)) : ''}</div></div>`).join('') : '<div class="card empty">No bills yet. Create one or upload a photo.</div>');
 }
@@ -1216,6 +1219,7 @@ splash();
 render();
 if (!$('#syncst')) { const el = document.createElement('button'); el.id = 'syncst'; el.type = 'button'; $('header.top').insertBefore(el, $('#whoami')); el.addEventListener('click', syncTap); }
 setSync(wantDrive() ? 'busy' : 'off');
+fetch('version.txt', { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(v => { v = v.trim(); if (v && v !== BUILD && !sessionStorage.getItem('zarch.reloaded')) { sessionStorage.setItem('zarch.reloaded', '1'); location.reload(); } }).catch(() => {});
 loadGIS().catch(() => {});
 if (wantDrive()) sync();
 setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 25000);
