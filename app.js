@@ -630,7 +630,7 @@ function splash() {
     for (let i = 1; i < n; i++) { const o = (Math.random() - .5) * jit; pts.push([p[0] + dx * i / n + nx * o, p[1] + dy * i / n + ny * o]); }
     pts.push(q); stroke(pts, w, hot);
   };
-  const streakAt = [980, 1240]; let si = 0, streaks = [];
+  const BURST_MS = 250;
   const SPARK_MS = 1500;           // small sparks until here, then the short-out
   let parts = [], last = 0, t0 = 0, flashed = false;
   const go = () => {
@@ -648,14 +648,22 @@ function splash() {
         sp.classList.add('flash');
       }
       if (flashed) { if (t > SPARK_MS + 160) ctx.clearRect(0, 0, W, H); }
-      else if (now - last > 70) {
+      else if (now - last > (t >= SPARK_MS - BURST_MS ? 40 : 70)) {
         last = now; ctx.clearRect(0, 0, W, H); ctx.globalCompositeOperation = 'lighter';
         const k = Math.min(1, t / SPARK_MS);
         const g = ctx.createRadialGradient(mid[0], mid[1], 0, mid[0], mid[1], r.width * .12);
         g.addColorStop(0, `rgba(255,245,210,${.35 * k})`); g.addColorStop(1, 'rgba(80,180,255,0)'); ctx.fillStyle = g; ctx.fillRect(mid[0] - r.width * .12, mid[1] - r.width * .12, r.width * .24, r.width * .24);
-        if (si < streakAt.length && t >= streakAt[si]) { const tg = [[.74, .02], [.23, .68]][si % 2]; streaks.push({ tg: [r.left + tg[0] * r.width, r.top + tg[1] * r.height], until: t + 170 }); si++; }
-        streaks = streaks.filter(x => t < x.until);
-        streaks.forEach(x => { bolt(mid, x.tg, r.width * .07, 1.7, 1); const m = [(mid[0] + x.tg[0]) / 2, (mid[1] + x.tg[1]) / 2]; bolt(m, [m[0] + (Math.random() - .5) * r.width * .45, m[1] + (Math.random() - .5) * r.width * .45], r.width * .04, 1.1, .85); });
+        if (t >= SPARK_MS - BURST_MS) {               // last quarter second: 6 bolts, each with two branches, redrawn to flicker
+          const L0 = Math.min(W, H) * .34, off = Math.random() * 6.283;
+          for (let i = 0; i < 6; i++) {
+            const ang = off + i * 1.047 + (Math.random() - .5) * .5, L = L0 * (.7 + Math.random() * .5), c = Math.cos(ang), s2 = Math.sin(ang);
+            bolt(mid, [mid[0] + c * L, mid[1] + s2 * L], L * .16, 2.4, 1);
+            [.38, .68].forEach((f, j) => {
+              const o = [mid[0] + c * L * f, mid[1] + s2 * L * f], ba = ang + (j ? -1 : 1) * (.55 + Math.random() * .4), bl = L * (.35 + Math.random() * .2);
+              bolt(o, [o[0] + Math.cos(ba) * bl, o[1] + Math.sin(ba) * bl], bl * .18, 1.4, .9);
+            });
+          }
+        }
         if (Math.random() < .35 + .5 * k) bolt(a, b, r.width * .02, .9, .45 + .5 * k);
         if (k > .55 && Math.random() < .4) bolt(a, [b[0] - (b[0] - a[0]) * .5, b[1] - (b[1] - a[1]) * .5 - r.width * .02], r.width * .015, .8, .8);
         if (Math.random() < .6) { const ang = Math.random() * 6.283, sp2 = 30 + Math.random() * 90; parts.push({ x: mid[0], y: mid[1], vx: Math.cos(ang) * sp2, vy: Math.sin(ang) * sp2 - 20, life: .4 + Math.random() * .3 }); }
