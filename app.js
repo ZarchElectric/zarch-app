@@ -11,7 +11,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const when = ts => new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const longDate = ts => new Date(ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 const todayISO = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const BUILD = '2026-12-18 t';
+const BUILD = '2026-12-18 u';
 const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors LLC', a1: '660 Cottonmouth Drive', a2: 'Osteen, FL 32764', phone: '(407) 505-8895', email: 'admin@zarchelectric.com' };
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
@@ -1320,6 +1320,39 @@ function splash() {
 
 /* ---------- start ---------- */
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+/* ---------- electric sparks on every tap or click ---------- */
+(function zapInit() {
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const cv = document.createElement('canvas'); cv.id = 'zap'; document.body.appendChild(cv);
+  const cx = cv.getContext('2d'); let W = 0, H = 0, dpr = 1, zs = [], raf = 0;
+  const fit = () => { dpr = Math.min(window.devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; };
+  fit(); addEventListener('resize', fit);
+  function bolt(x, y, ang, len) {                 // short jagged arc
+    const pts = [[x, y]], n = 7; let px = x, py = y, a = ang;
+    for (let k = 1; k <= n; k++) { a += (Math.random() - 0.5) * 1.1; const l = len / n * (0.7 + Math.random() * 0.6); px += Math.cos(a) * l; py += Math.sin(a) * l; pts.push([px, py]); }
+    return pts;
+  }
+  function burst(x, y) {
+    const now = performance.now(), cnt = 5 + Math.floor(Math.random() * 3);
+    for (let b = 0; b < cnt; b++) { const ang = Math.random() * 6.283, len = 26 + Math.random() * 38; zs.push({ t: now, life: 260 + Math.random() * 140, pts: bolt(x, y, ang, len) });
+      if (Math.random() < 0.5) { const p = zs[zs.length - 1].pts[3]; zs.push({ t: now, life: 220, pts: bolt(p[0], p[1], ang + (Math.random() - 0.5) * 1.6, len * 0.5) }); } }
+    zs.push({ t: now, life: 160, ring: [x, y] });
+    if (!raf) raf = requestAnimationFrame(frame);
+  }
+  function frame(now) {
+    cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, W, H); cx.lineCap = 'round'; cx.lineJoin = 'round';
+    zs = zs.filter(z => now - z.t < z.life);
+    zs.forEach(z => { const f = 1 - (now - z.t) / z.life, flick = Math.random() < 0.25 ? 0.4 : 1;
+      if (z.ring) { const g = cx.createRadialGradient(z.ring[0], z.ring[1], 0, z.ring[0], z.ring[1], 28); g.addColorStop(0, `rgba(190,235,255,${0.7 * f})`); g.addColorStop(1, 'rgba(39,169,184,0)'); cx.fillStyle = g; cx.beginPath(); cx.arc(z.ring[0], z.ring[1], 28, 0, 6.283); cx.fill(); return; }
+      const path = new Path2D(); z.pts.forEach((p, i) => i ? path.lineTo(p[0], p[1]) : path.moveTo(p[0], p[1]));
+      cx.strokeStyle = `rgba(40,150,255,${0.35 * f * flick})`; cx.lineWidth = 6; cx.stroke(path);
+      cx.strokeStyle = `rgba(120,200,255,${0.8 * f * flick})`; cx.lineWidth = 2.5; cx.stroke(path);
+      cx.strokeStyle = `rgba(255,255,255,${f * flick})`; cx.lineWidth = 1; cx.stroke(path); });
+    raf = zs.length ? requestAnimationFrame(frame) : 0; if (!raf) cx.clearRect(0, 0, W, H);
+  }
+  addEventListener('pointerdown', e => { if (document.getElementById('splash')) return; try { burst(e.clientX, e.clientY); } catch { } }, { passive: true, capture: true });
+})();
+
 splash();
 render();
 if (!$('#syncst')) { const el = document.createElement('button'); el.id = 'syncst'; el.type = 'button'; $('header.top').insertBefore(el, $('#whoami')); el.addEventListener('click', syncTap); }
