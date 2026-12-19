@@ -11,7 +11,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const when = ts => new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const longDate = ts => new Date(ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 const todayISO = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const BUILD = '2026-12-18 r';
+const BUILD = '2026-12-18 s';
 const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors LLC', a1: '660 Cottonmouth Drive', a2: 'Osteen, FL 32764', phone: '(407) 505-8895', email: 'admin@zarchelectric.com' };
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
@@ -33,7 +33,7 @@ let user = (localStorage.getItem('zarch.user') || '').trim();
 
 /* ---------- shared sync through Google Drive (one JSON file, merged record by record) ---------- */
 const CLIENT_ID = '345504503250-qlmjkbledbp9urcsjiftkcq44gonlij6.apps.googleusercontent.com';
-const GSCOPE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.readonly';
+const GSCOPE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send';
 const DRIVE_FILE = 'zarch-data.json', COLS = ['customers', 'estimates', 'catalog', 'jobs', 'invoices', 'pos', 'costs'];
 const hsh = x => { let h = 5381; for (let i = 0; i < x.length; i++) h = ((h << 5) + h + x.charCodeAt(i)) | 0; return h; };
 const noU = r => { const o = { ...r }; delete o._u; return o; };
@@ -64,7 +64,7 @@ function merge(a, b) {                               // a = this phone, b = Driv
   return migrate(out);
 }
 let tok = null, tokExp = 0, tc = null, syncing = false, again = false, syncTimer = 0, dirtyView = false, syncState = 'off', lastSync = 0;
-try { const t = JSON.parse(localStorage.getItem('zarch.tok')); if (t && t.exp > Date.now() && t.sc === 2) { tok = t.v; tokExp = t.exp; } } catch {}
+try { const t = JSON.parse(localStorage.getItem('zarch.tok')); if (t && t.exp > Date.now() && t.sc === 3) { tok = t.v; tokExp = t.exp; } } catch {}
 const wantDrive = () => localStorage.getItem('zarch.drive') === '1';
 const loadGIS = () => window.google && google.accounts && google.accounts.oauth2 ? Promise.resolve() :
   new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = res; s.onerror = () => rej(new Error('gis')); document.head.appendChild(s); });
@@ -72,9 +72,9 @@ function getToken() {
   return loadGIS().then(() => new Promise((res, rej) => {
     const to = setTimeout(() => rej(new Error('auth')), 20000);
     tc = tc || google.accounts.oauth2.initTokenClient({ client_id: CLIENT_ID, scope: GSCOPE, hint: COMPANY.email, callback: () => {} });
-    tc.callback = r => { clearTimeout(to); if (r.error) return rej(new Error('auth')); tok = r.access_token; tokExp = Date.now() + (r.expires_in - 120) * 1000; localStorage.setItem('zarch.tok', JSON.stringify({ v: tok, exp: tokExp, sc: 2 })); try { if (google.accounts.oauth2.hasGrantedAllScopes(r, ...GSCOPE.split(' '))) localStorage.setItem('zarch.scope', '2'); } catch { } res(tok); };
+    tc.callback = r => { clearTimeout(to); if (r.error) return rej(new Error('auth')); tok = r.access_token; tokExp = Date.now() + (r.expires_in - 120) * 1000; localStorage.setItem('zarch.tok', JSON.stringify({ v: tok, exp: tokExp, sc: 3 })); try { if (google.accounts.oauth2.hasGrantedAllScopes(r, ...GSCOPE.split(' '))) localStorage.setItem('zarch.scope', '3'); } catch { } res(tok); };
     tc.error_callback = () => { clearTimeout(to); rej(new Error('auth')); };
-    tc.requestAccessToken({ prompt: localStorage.getItem('zarch.scope') === '2' ? '' : 'consent' });
+    tc.requestAccessToken({ prompt: localStorage.getItem('zarch.scope') === '3' ? '' : 'consent' });
   }));
 }
 async function gfetch(url, opt = {}) {
@@ -591,9 +591,10 @@ function overallPLHTML() {
   const yInv = sum(db.invoices.filter(i => i.created >= y0).map(invTotal)), yCost = sum(ok.filter(c => costTs(c) >= y0).map(c => num(c.amount)));
   const row = (a, b, c) => `<div class="t${c ? ' ' + c : ''}"><span>${a}</span><span>${b}</span></div>`;
   return `<div class="card totals"><div class="mute">${now.toLocaleString('en-US', { month: 'long', year: 'numeric' })}</div>
-    <div class="t final"><span>Profit this month</span><span class="${cls(mInv - mCost)}">${money(mInv - mCost)}</span></div>${row('Invoiced', money(mInv))}${row('Costs', money(mCost))}
-    <div class="t"><span>Profit last month (${new Date(p0).toLocaleString('en-US', { month: 'long' })})</span><span class="${cls(lInv - lCost)}">${money(lInv - lCost)}</span></div>
-    <div class="t"><span>Profit since partnership (4/1)</span><span class="${cls(sInv - sCost)}">${money(sInv - sCost)}</span></div>
+    <div class="t pl"><span>Profit this month</span><span class="${cls(mInv - mCost)}">${money(mInv - mCost)}</span></div>
+    <div class="t pl"><span>Profit last month</span><span class="${cls(lInv - lCost)}">${money(lInv - lCost)}</span></div>
+    <div class="t pl"><span>Profit since 4/1</span><span class="${cls(sInv - sCost)}">${money(sInv - sCost)}</span></div>
+    <div class="mute mt">This month</div>${row('Invoiced', money(mInv))}${row('Costs', money(mCost))}
     <div class="mute mt">Year to date</div>${row('Invoiced', money(yInv))}${row('Costs', money(yCost))}${row('Profit', `<span class="${cls(yInv - yCost)}">${money(yInv - yCost)}</span>`, 'final')}</div>
     ${pend.length ? `<div class="card warn">${pend.length} cost${pend.length > 1 ? 's' : ''} (${money(sum(pend.map(c => num(c.amount))))}) still need review and are not counted. Open Accounts.</div>` : ''}`;
 }
@@ -779,12 +780,62 @@ function proposalHTML(e) {
     ${e.terms ? `<div class="lab mt14">Terms</div><div class="terms">${esc(e.terms)}</div>` : ''}
     <div class="sig"><div>Accepted by (signature)</div><div>Date</div></div></div>`;
 }
+/* ---------- send email from the admin mailbox (Gmail API) ---------- */
+let mailUi = null;   // { kind: 'est' | 'inv', id }
+const b64u = str => { const b = new TextEncoder().encode(str); let t = ''; b.forEach(x => t += String.fromCharCode(x)); return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const mimeWord = t => /^[\x20-\x7e]*$/.test(t) ? t : '=?UTF-8?B?' + btoa(String.fromCharCode(...new TextEncoder().encode(t))) + '?=';
+async function sendMail(to, subject, text, html) {
+  if (!tok || Date.now() > tokExp) await getToken();
+  const bd = 'zb' + uid().replace(/\W/g, ''), raw = [`From: ${COMPANY.name} <${COMPANY.email}>`, `To: ${to}`, `Reply-To: ${COMPANY.email}`, `Subject: ${mimeWord(subject)}`, 'MIME-Version: 1.0', `Content-Type: multipart/alternative; boundary="${bd}"`, '',
+    `--${bd}`, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: 8bit', '', text, `--${bd}`, 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: 8bit', '', html, `--${bd}--`].join('\r\n');
+  const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ raw: b64u(raw) }) });
+  if (r.status === 401 || r.status === 403) { tok = null; localStorage.removeItem('zarch.tok'); throw new Error('auth'); }
+  if (!r.ok) throw new Error('send ' + r.status);
+}
+const TD = 'padding:6px 8px;border-bottom:1px solid #ddd;', TDR = TD + 'text-align:right;white-space:nowrap;';
+const emailShell = (title, inner) => `<div style="font-family:Arial,Helvetica,sans-serif;color:#111;max-width:640px;margin:auto"><img src="https://zarchelectric.github.io/zarch-app/logo.png" alt="Zarch Electric" width="150" style="display:block;margin-bottom:8px"><div style="font-size:12px;color:#444;margin-bottom:14px">${esc(COMPANY.legal)} &middot; ${esc(COMPANY.a1)}, ${esc(COMPANY.a2)}<br>${esc(COMPANY.phone)} &middot; ${esc(COMPANY.email)}</div><h2 style="margin:0 0 10px">${esc(title)}</h2>${inner}</div>`;
+function proposalEmailHTML(e, note) {
+  const c = custOf(e.customerId), t = totalsOf(e.lines, e.taxRate);
+  const rows = e.lines.map(l => { const p = linePrice(l), q = num(l.qty) || 1; return `<tr><td style="${TD}"><b>${esc(l.item)}</b>${l.desc ? '<br>' + esc(l.desc) : ''}</td><td style="${TDR}">${esc(l.qty)}</td><td style="${TDR}">${money(p / q)}</td><td style="${TDR}">${money(p)}</td></tr>`; }).join('');
+  return emailShell(`Proposal ${e.number}`, `${note ? `<p>${esc(note).replace(/\n/g, '<br>')}</p>` : ''}<p>Prepared for <b>${esc(c.name)}</b>${e.jobName ? '<br>Project: ' + esc(e.jobName) : ''}<br>${esc(longDate(e.created))}</p>
+    ${e.scope ? `<p><b>Scope of work</b><br>${esc(e.scope).replace(/\n/g, '<br>')}</p>` : ''}
+    <table style="width:100%;border-collapse:collapse;font-size:14px"><tr style="background:#eee"><th style="${TD}text-align:left">Description</th><th style="${TDR}">Qty</th><th style="${TDR}">Unit</th><th style="${TDR}">Amount</th></tr>${rows}</table>
+    <p style="text-align:right;font-size:14px">Subtotal ${money(t.price)}${t.tax ? `<br>Sales tax (${esc(e.taxRate)}%) ${money(t.tax)}` : ''}<br><b style="font-size:17px">Total ${money(t.total)}</b></p>
+    ${e.terms ? `<p style="font-size:12px;color:#444"><b>Terms</b><br>${esc(e.terms).replace(/\n/g, '<br>')}</p>` : ''}<p>To accept, reply to this email or call ${esc(COMPANY.phone)}.</p>`);
+}
+function invoiceEmailHTML(i, note) {
+  const c = custOf(i.customerId), j = jobOf(i.jobId);
+  return emailShell(`Invoice #${i.number}`, `${note ? `<p>${esc(note).replace(/\n/g, '<br>')}</p>` : ''}<p>Bill to <b>${esc(c.name)}</b>${j.name ? '<br>Project: ' + esc(j.name) : ''}<br>${esc(longDate(i.created))}</p>
+    <table style="width:100%;border-collapse:collapse;font-size:14px">${i.lines.map(l => `<tr><td style="${TD}">${esc(l.desc)}</td><td style="${TDR}">${money(l.amount)}</td></tr>`).join('')}</table>
+    <p style="text-align:right"><b style="font-size:17px">Amount due ${money(invTotal(i))}</b></p>${i.notes ? `<p style="font-size:12px;color:#444">${esc(i.notes).replace(/\n/g, '<br>')}</p>` : ''}`);
+}
+function mailPanelHTML() {
+  const e = mailUi.kind === 'est' ? db.estimates.find(x => x.id === mailUi.id) : db.invoices.find(x => x.id === mailUi.id); if (!e) return '';
+  const c = custOf(e.customerId), what = mailUi.kind === 'est' ? `Proposal ${e.number}` : `Invoice #${e.number}`;
+  return `<div class="card noprint"><b>Send ${esc(what)} from ${esc(COMPANY.email)}</b>
+    <label>To</label><input id="mto" type="email" inputmode="email" value="${esc(c.email || '')}" placeholder="customer@email.com">
+    <label>Message (optional)</label><textarea id="mmsg" rows="3" maxlength="1000">Hello ${esc((c.name || '').split(' ')[0])},\n\nPlease see ${esc(what)} below. Let us know if you have any questions.</textarea>
+    <div class="btns"><button class="btn" data-action="mailsend"${mailUi.busy ? ' disabled' : ''}>${mailUi.busy ? 'Sending...' : 'Send now'}</button><button class="btn ghost" data-action="mailapp">Use my email app</button><button class="btn ghost" data-action="mailcancel">Cancel</button></div>
+    <p class="mute">Sends a copy of the ${mailUi.kind === 'est' ? 'proposal' : 'invoice'} in the body of the email. Replies come to ${esc(COMPANY.email)}.</p></div>`;
+}
+async function mailSend() {
+  const to = ($('#mto').value || '').trim(), note = $('#mmsg').value || ''; if (!/^\S+@\S+\.\S+$/.test(to)) return toast('Enter a valid email address');
+  const e = mailUi.kind === 'est' ? db.estimates.find(x => x.id === mailUi.id) : db.invoices.find(x => x.id === mailUi.id); if (!e) return;
+  const est_ = mailUi.kind === 'est', subject = est_ ? `Proposal ${e.number} - ${COMPANY.name}` : `Invoice #${e.number} - ${COMPANY.name}`;
+  const html = est_ ? proposalEmailHTML(e, note) : invoiceEmailHTML(e, note);
+  const text = note + '\n\n' + (est_ ? e.lines.map(l => `- ${l.item}: ${money(linePrice(l))}`).join('\n') + `\n\nTotal: ${money(totalsOf(e.lines, e.taxRate).total)}` : `Amount due: ${money(invTotal(e))}`) + `\n\n${COMPANY.name}\n${COMPANY.phone}`;
+  mailUi.busy = true; render();
+  try { await sendMail(to, subject, text, html); log(est_ ? 'estimate' : 'invoice', `Emailed ${est_ ? 'proposal ' + e.number : 'invoice ' + e.number} to ${custOf(e.customerId).name} (${to})`); if (est_ && e.status === 'Draft') e.status = 'Sent'; persist(); mailUi = null; toast('Sent from ' + COMPANY.email); }
+  catch (err) { mailUi.busy = false; toast(err.message === 'auth' ? 'Google sign-in needed. Open Settings, tap Connect, allow sending, then try again.' : 'Could not send (' + err.message + ')'); }
+  render();
+}
 function renderProposal() {
   const e = db.estimates.find(x => x.id === est.viewId); if (!e) { est.mode = 'list'; return render(); }
   view.innerHTML = `<div class="row between noprint"><h2>${esc(e.number)}</h2><button class="btn sm ghost" data-action="pback">Back</button></div>
     ${proposalHTML(e)}
     <div class="btns noprint"><button class="btn" data-action="print">Print / Save as PDF</button><button class="btn" data-action="email">Email</button></div>
-    <p class="mute noprint">To send it as a PDF: tap Print / Save as PDF, save the file, then attach it to the email. The Email button opens a ready-to-send message to the customer with the summary.</p>`;
+    ${mailUi && mailUi.kind === 'est' && mailUi.id === e.id ? mailPanelHTML() : ''}
+    <p class="mute noprint">Email sends the proposal from ${esc(COMPANY.email)}. For a PDF, tap Print / Save as PDF.</p>`;
 }
 function emailEstimate(e) {
   const c = custOf(e.customerId), t = totalsOf(e.lines, e.taxRate);
@@ -966,6 +1017,7 @@ function renderInvoiceView() {
   view.innerHTML = `<div class="row between noprint"><h2>Invoice #${esc(i.number)}</h2><button class="btn sm ghost" data-action="invback">Back</button></div>
     ${invoiceHTML(i)}
     <div class="btns noprint"><button class="btn" data-action="print">Print / Save as PDF</button><button class="btn" data-action="invemail">Email</button></div>
+    ${mailUi && mailUi.kind === 'inv' && mailUi.id === i.id ? mailPanelHTML() : ''}
     <div class="btns noprint"><button class="btn ghost" data-action="invpaid">${i.status === 'Paid' ? 'Mark as unpaid' : 'Mark as paid'}</button><button class="btn danger" data-action="invdelete">Delete</button></div>`;
 }
 function emailInvoice(i) {
@@ -1052,9 +1104,13 @@ document.addEventListener('click', ev => {
       toast(expired(c) ? 'Added. Note: this price quote has expired' : 'Added ' + c.item); return; }
     case 'save': { const e = saveEstimate(); if (e) { toast('Saved ' + e.number); est.mode = 'list'; est.draft = null; render(); } return; }
     case 'saveview': { const e = saveEstimate(); if (e) { est.viewId = e.id; est.mode = 'proposal'; render(); window.scrollTo(0, 0); } return; }
-    case 'pback': est.mode = est.draft ? 'edit' : 'list'; return render();
+    case 'pback': mailUi = null; est.mode = est.draft ? 'edit' : 'list'; return render();
     case 'print': return window.print();
-    case 'email': return emailEstimate(db.estimates.find(x => x.id === est.viewId));
+    case 'email': mailUi = { kind: 'est', id: est.viewId }; return render();
+    case 'invemail': mailUi = { kind: 'inv', id: inv.id }; return render();
+    case 'mailcancel': mailUi = null; return render();
+    case 'mailsend': return mailSend();
+    case 'mailapp': { const k = mailUi.kind, id = mailUi.id; mailUi = null; render(); return k === 'est' ? emailEstimate(db.estimates.find(x => x.id === id)) : emailInvoice(db.invoices.find(x => x.id === id)); }
     case 'delete': {
       if (!confirm('Delete this estimate?')) return;
       const e = db.estimates.find(x => x.id === d.id);
@@ -1081,7 +1137,7 @@ document.addEventListener('click', ev => {
     case 'addphoto': return $('#photofile').click();
     case 'delphoto': { if (!confirm('Delete this photo?')) return; const pid = el.dataset.id; return PH.del(pid).then(() => { db.deleted.push({ id: pid, t: Date.now() }); persist(); photoDirty = true; loadGallery(jb.id); }); }
     case 'invnew': inv = { mode: 'new', id: null, draft: newInvDraft('') }; return render();
-    case 'invback': inv = { mode: 'list', id: null, draft: null }; return render();
+    case 'invback': mailUi = null; inv = { mode: 'list', id: null, draft: null }; return render();
     case 'invopen': inv = { mode: 'view', id: el.dataset.id, draft: null }; return render();
     case 'invaddline': inv.draft.lines.push(blankInvLine()); return renderInvoiceNew();
     case 'invrm': { const ls = inv.draft.lines; if (ls.length > 1) ls.splice(+el.dataset.i, 1); else ls[0] = blankInvLine(); return renderInvoiceNew(); }
@@ -1089,7 +1145,6 @@ document.addEventListener('click', ev => {
     case 'invpaid': { const i = db.invoices.find(x => x.id === inv.id); if (!i) return; i.status = i.status === 'Paid' ? 'Unpaid' : 'Paid'; i.paidOn = i.status === 'Paid' ? todayISO() : '';
       log('invoice', `Invoice ${i.number} marked ${i.status.toLowerCase()} - ${money(invTotal(i))}`); persist(); return render(); }
     case 'invdelete': { const i = db.invoices.find(x => x.id === inv.id); if (!i || !confirm('Delete this invoice?')) return; db.invoices = db.invoices.filter(x => x !== i); log('invoice', `Deleted invoice ${i.number}`); persist(); inv = { mode: 'list', id: null, draft: null }; toast('Deleted'); return render(); }
-    case 'invemail': return emailInvoice(db.invoices.find(x => x.id === inv.id));
     case 'cvsub': cv = { sub: el.dataset.s, id: null }; return render();
     case 'cvopen': cv.id = el.dataset.id; window.scrollTo(0, 0); return render();
     case 'cvback': cv.id = null; return render();
