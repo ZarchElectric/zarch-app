@@ -741,8 +741,11 @@ function splash() {
         const k = Math.min(1, t / 500), fade = t > 1700 ? Math.max(0, (2000 - t) / 300) : 1, e = k * fade;
         const g = ctx.createRadialGradient(mid[0], mid[1], 0, mid[0], mid[1], W * .09);
         g.addColorStop(0, `rgba(255,245,210,${.4 * e})`); g.addColorStop(1, 'rgba(255,220,120,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-        if (Math.random() < .35 + .55 * e) spark(a, b, W * .018, .9, e);
-        if (Math.random() < .5 * e) spark(a, b, W * .03, .7, e * .8);
+        for (let i = -1; i <= 1; i++) {                 // three sparks across the gap, side by side, each flickering on its own
+          if (Math.random() > .45 + .5 * e) continue;
+          const o = i * W * .012;
+          spark([a[0] + o * .6, a[1] + o], [b[0] + o * .6, b[1] + o], W * (.018 + Math.random() * .014), i ? .8 : 1, e);
+        }
         if (Math.random() < .7 * e) { const an = Math.random() * 6.283, sp2 = 30 + Math.random() * 80; parts.push({ x: mid[0], y: mid[1], vx: Math.cos(an) * sp2, vy: Math.sin(an) * sp2 - 20, life: .4 + Math.random() * .3 }); }
         parts = parts.filter(p => (p.life -= .07) > 0);
         ctx.fillStyle = '#d8f6ff';
