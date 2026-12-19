@@ -15,14 +15,14 @@ const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors L
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
 /* ---------- storage (swap this adapter for Google Drive in a later stage) ---------- */
-const blank = () => ({ v: 1, customers: [], estimates: [], catalog: [], activity: [], seq: { est: 1004 } });
+const blank = () => ({ v: 1, customers: [], estimates: [], catalog: [], jobs: [], invoices: [], activity: [], seq: { est: 1004, job: 1000, inv: 1015 } });
+const migrate = d => { d.catalog = d.catalog || []; d.jobs = d.jobs || []; d.invoices = d.invoices || []; d.seq = d.seq || {}; d.seq.est = Math.max(d.seq.est || 0, 1004); d.seq.job = Math.max(d.seq.job || 0, 1000); d.seq.inv = Math.max(d.seq.inv || 0, 1015); return d; };
 const Store = {
   load() {
     try {
       const d = JSON.parse(localStorage.getItem('zarch.db'));
       if (!d || d.v !== 1) return blank();
-      d.catalog = d.catalog || []; d.seq = d.seq || {}; d.seq.est = Math.max(d.seq.est || 0, 1004);
-      return d;
+      return migrate(d);
     } catch { return blank(); }
   },
   save(d) { localStorage.setItem('zarch.db', JSON.stringify(d)); }
@@ -56,6 +56,8 @@ const newDraft = () => ({ id: null, number: null, customerId: '', newCust: null,
 let tab = 'summary';
 let est = { sub: 'estimates', mode: 'list', draft: null, viewId: null, picker: false };
 let cat = { mode: 'list', draft: null };
+let jb = { mode: 'list', id: null, draft: null };
+let inv = { mode: 'list', id: null, draft: null };
 const view = $('#view');
 
 function setTab(t) {
@@ -66,8 +68,8 @@ function setTab(t) {
 function render() {
   $('#whoami').textContent = user;
   if (!user) return renderWho();
-  ({ summary: renderSummary, estimates: renderEstimates, jobs: () => soon('Jobs', 'Job photos with notes', 2),
-     invoices: () => soon('Invoices', 'Bill by % or $ from an estimate', 3), pl: () => soon('Profit & Loss', 'Per job and overall', 4),
+  ({ summary: renderSummary, estimates: renderEstimates, jobs: renderJobs,
+     invoices: renderInvoices, pl: () => soon('Profit & Loss', 'Per job and overall', 4),
      accounting: () => soon('Accounting', 'POs, receipts and email receipts', 4) }[tab])();
 }
 function soon(title, what, stage) {
@@ -91,7 +93,7 @@ function renderSummary() {
     <div class="card">
       <label>Your name</label>
       <div class="row"><input id="who" value="${esc(user)}" maxlength="40"><button class="btn sm ghost" data-action="setuser">Save</button></div>
-      <p class="mute">Data is saved on this device only for now. Shared sync through Google Drive is a later step, so use Backup regularly.</p>
+      <p class="mute">Data is saved on this device only for now. Shared sync through Google Drive is a later step, so use Backup regularly. Job photos stay on the device that took them and are not in backups yet.</p>
       <div class="btns"><button class="btn ghost" data-action="import-cust">Import customers (CSV)</button></div>
       <div class="btns"><button class="btn ghost" data-action="import-cat">Import price catalog (CSV)</button></div>
       <div class="btns"><button class="btn ghost" data-action="backup">Download backup</button><button class="btn ghost" data-action="restore">Restore backup</button></div>
@@ -158,6 +160,7 @@ function renderEditor() {
     <div class="card"><textarea data-f="terms" rows="4" maxlength="1500">${esc(d.terms)}</textarea></div>
     <div class="card totals" id="totals">${editorTotalsHTML(d)}</div>
     <div class="btns"><button class="btn ghost" data-action="save">Save</button><button class="btn" data-action="saveview">Save &amp; view proposal</button></div>
+    <div class="btns"><button class="btn ghost" data-action="mkjob">${(db.estimates.find(x => x.id === d.id) || {}).jobId ? 'Open job' : 'Save &amp; create job'}</button></div>
     ${d.id ? '<div class="btns"><button class="btn danger" data-action="delete">Delete estimate</button></div>' : ''}`;
 }
 
@@ -280,6 +283,169 @@ function emailEstimate(e) {
   log('estimate', `Opened email for ${e.number} to ${c.name}`); persist();
 }
 
+/* ---------- jobs ---------- */
+const jobOf = id => db.jobs.find(j => j.id === id) || {};
+const estById = id => db.estimates.find(e => e.id === id) || null;
+const invTotal = i => r2(i.lines.reduce((s, l) => s + num(l.amount), 0));
+const jobBilled = id => r2(db.invoices.filter(i => i.jobId === id).reduce((s, i) => s + invTotal(i), 0));
+const jobContract = j => { const e = estById(j.estimateId); return e ? estTotal(e) : 0; };
+function makeJob(customerId, name, estimateId) {
+  const j = { id: uid(), number: 'JOB-' + (++db.seq.job), customerId, name, estimateId: estimateId || '', status: 'Active', created: Date.now(), updated: Date.now() };
+  db.jobs.push(j);
+  const e = estById(estimateId); if (e) { e.jobId = j.id; e.status = 'Accepted'; }
+  log('job', `Created ${j.number} for ${custName(customerId)}${name ? ' - ' + name : ''}`);
+  persist(); return j;
+}
+function renderJobs() {
+  if (jb.mode === 'detail') return renderJobDetail();
+  if (jb.mode === 'new') return renderJobNew();
+  const list = [...db.jobs].sort((a, b) => b.updated - a.updated);
+  view.innerHTML = `<h2>Jobs</h2><div class="btns nomt"><button class="btn" data-action="jobnew">+ New job</button></div>` +
+    (list.length ? list.map(j => `<div class="card" data-action="openjob" data-id="${esc(j.id)}"><div class="row between"><div><b>${esc(j.number)}</b> <span class="pill">${esc(j.status)}</span></div><div class="big">${money(jobContract(j))}</div></div><div>${esc(custName(j.customerId))}${j.name ? ' &middot; ' + esc(j.name) : ''}</div><div class="mute">Billed ${money(jobBilled(j.id))}</div></div>`).join('')
+      : '<div class="card empty">No jobs yet. Open an estimate and tap "Save &amp; create job", or add one here.</div>');
+}
+function renderJobNew() {
+  const d = jb.draft;
+  const opts = `<option value="">Select customer...</option>` + [...db.customers].sort((a, b) => a.name.localeCompare(b.name)).map(c => `<option value="${esc(c.id)}"${d.customerId === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+  const ests = db.estimates.filter(e => !e.jobId && (!d.customerId || e.customerId === d.customerId));
+  view.innerHTML = `<div class="row between"><h2>New job</h2><button class="btn sm ghost" data-action="jobback">Back</button></div>
+    <div class="card"><label>Customer</label><select data-j="customerId">${opts}</select>
+    <label>Job name</label><input data-j="name" value="${esc(d.name)}" maxlength="100">
+    <label>Estimate (optional)</label><select data-j="estimateId"><option value="">None</option>${ests.map(e => `<option value="${esc(e.id)}"${d.estimateId === e.id ? ' selected' : ''}>${esc(e.number)} - ${esc(custName(e.customerId))} - ${money(estTotal(e))}</option>`).join('')}</select></div>
+    <div class="btns"><button class="btn" data-action="jobcreate">Create job</button></div>`;
+}
+let photoUrls = [];
+function renderJobDetail() {
+  const j = db.jobs.find(x => x.id === jb.id); if (!j) { jb.mode = 'list'; return render(); }
+  const e = estById(j.estimateId), contract = jobContract(j), billed = jobBilled(j.id);
+  view.innerHTML = `<div class="row between"><h2>${esc(j.number)}</h2><button class="btn sm ghost" data-action="jobback">Back</button></div>
+    <div class="card"><div class="big">${esc(custName(j.customerId))}</div><div>${esc(j.name)}</div>
+    <label>Status</label><select data-js="status">${['Active', 'On hold', 'Completed'].map(s => `<option${j.status === s ? ' selected' : ''}>${s}</option>`).join('')}</select></div>
+    <div class="card totals"><div class="t"><span>Estimate ${e ? esc(e.number) : '(none)'}</span><span>${money(contract)}</span></div><div class="t"><span>Billed so far</span><span>${money(billed)}</span></div><div class="t final"><span>Left to bill</span><span>${money(contract - billed)}</span></div></div>
+    <div class="btns">${e ? '<button class="btn" data-action="jobinvoice">Create invoice</button><button class="btn ghost" data-action="jobproposal">View proposal</button>' : '<button class="btn ghost" data-action="jobback">Invoices need an estimate on the job</button>'}</div>
+    <h3>Photos &amp; notes</h3>
+    <div class="card"><label>Note for the next photo</label><textarea id="pnote" rows="2" maxlength="500" placeholder="What does this photo show?"></textarea>
+    <div class="btns"><button class="btn" data-action="addphoto">Add photo</button></div>
+    <input type="file" id="photofile" accept="image/*" multiple hidden></div>
+    <div id="gallery"><div class="empty">Loading photos...</div></div>`;
+  loadGallery(j.id);
+}
+/* photos live in IndexedDB on this device (they are too big for the normal store) */
+const PH = {
+  _db: null,
+  open() { return this._db || (this._db = new Promise((res, rej) => { const r = indexedDB.open('zarch-photos', 1); r.onupgradeneeded = () => r.result.createObjectStore('photos', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); })); },
+  async put(p) { const d = await this.open(); return new Promise((res, rej) => { const t = d.transaction('photos', 'readwrite'); t.objectStore('photos').put(p); t.oncomplete = res; t.onerror = () => rej(t.error); }); },
+  async all() { const d = await this.open(); return new Promise((res, rej) => { const q = d.transaction('photos').objectStore('photos').getAll(); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); },
+  async del(id) { const d = await this.open(); return new Promise((res, rej) => { const t = d.transaction('photos', 'readwrite'); t.objectStore('photos').delete(id); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
+};
+async function shrink(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const s = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('encode')), 'image/jpeg', .8));
+}
+async function loadGallery(jobId) {
+  let list = [];
+  try { list = (await PH.all()).filter(p => p.jobId === jobId).sort((a, b) => b.ts - a.ts); } catch { }
+  const box = $('#gallery'); if (!box) return;
+  photoUrls.forEach(u => URL.revokeObjectURL(u)); photoUrls = [];
+  box.innerHTML = list.length ? list.map(p => { const u = URL.createObjectURL(p.blob); photoUrls.push(u);
+    return `<div class="card photo"><img src="${u}" alt=""><div>${p.note ? esc(p.note) : '<span class="mute">No note</span>'}</div><div class="row between"><span class="mute">${esc(p.user)} &middot; ${esc(when(p.ts))}</span><button class="btn sm danger" data-action="delphoto" data-id="${esc(p.id)}">Delete</button></div></div>`; }).join('')
+    : '<div class="card empty">No photos yet.</div>';
+}
+async function addPhotos(files) {
+  const j = db.jobs.find(x => x.id === jb.id); if (!j) return;
+  const note = (($('#pnote') || {}).value || '').trim(); let n = 0;
+  for (const f of files) { try { await PH.put({ id: uid(), jobId: j.id, blob: await shrink(f), note, user: user || 'Unknown', ts: Date.now() }); n++; } catch { toast('Could not save one photo'); } }
+  if (n) { log('photo', `Added ${n} photo${n > 1 ? 's' : ''} to ${j.number}${note ? ': ' + note.slice(0, 60) : ''}`); j.updated = Date.now(); persist(); toast(`Added ${n} photo${n > 1 ? 's' : ''}`); if ($('#pnote')) $('#pnote').value = ''; }
+  loadGallery(j.id);
+}
+
+/* ---------- invoices ---------- */
+const blankInvLine = () => ({ basis: 'pct', value: '', desc: '' });
+const newInvDraft = jobId => ({ jobId: jobId || '', notes: '', lines: [blankInvLine()] });
+const invLineAmt = (l, contract) => l.basis === 'pct' ? r2(contract * num(l.value) / 100) : r2(num(l.value));
+const invLineDesc = (l, e) => (l.desc || '').trim() || (l.basis === 'pct' ? `${num(l.value)}% of ${e ? e.number : 'contract'}` : 'Progress billing');
+function invCalc(d) {
+  const j = db.jobs.find(x => x.id === d.jobId), e = j && estById(j.estimateId);
+  const contract = e ? estTotal(e) : 0, billed = j ? jobBilled(j.id) : 0;
+  const amts = d.lines.map(l => invLineAmt(l, contract)), total = r2(amts.reduce((s, x) => s + x, 0));
+  return { j, e, contract, billed, remaining: r2(contract - billed), amts, total };
+}
+function invSummaryHTML(d) {
+  const c = invCalc(d); if (!c.j) return '<div class="t"><span>Pick a job above</span><span></span></div>';
+  const over = c.total > c.remaining + .005;
+  return `<div class="t"><span>Estimate ${esc(c.e.number)}</span><span>${money(c.contract)}</span></div><div class="t"><span>Already billed</span><span>${money(c.billed)}</span></div><div class="t"><span>Left to bill</span><span>${money(c.remaining)}</span></div><div class="t final"><span>This invoice</span><span class="${over ? 'bad' : ''}">${money(c.total)}</span></div>${over ? '<div class="t bad"><span>More than is left to bill</span><span></span></div>' : ''}`;
+}
+function invLineHTML(l, i, c) {
+  return `<div class="card line"><button class="x" data-action="invrm" data-i="${i}" aria-label="Remove">&times;</button><div class="line-no">LINE ${i + 1}</div>
+    <div class="grid2"><div><label>Bill by</label><select data-v="basis" data-i="${i}"><option value="pct"${l.basis === 'pct' ? ' selected' : ''}>% of estimate</option><option value="amt"${l.basis === 'amt' ? ' selected' : ''}>Dollar amount</option></select></div>
+    <div><label>${l.basis === 'pct' ? 'Percent (%)' : 'Amount ($)'}</label><input data-v="value" data-i="${i}" inputmode="decimal" value="${esc(l.value)}"></div></div>
+    <label>Description (optional)</label><input data-v="desc" data-i="${i}" value="${esc(l.desc)}" maxlength="200" placeholder="${esc(invLineDesc({ ...l, desc: '' }, c.e))}">
+    <label>Amount</label><input readonly id="ia-${i}" value="${(c.amts[i] || 0).toFixed(2)}"></div>`;
+}
+function renderInvoices() {
+  if (inv.mode === 'view') return renderInvoiceView();
+  if (inv.mode === 'new') return renderInvoiceNew();
+  const list = [...db.invoices].sort((a, b) => b.created - a.created);
+  view.innerHTML = `<h2>Invoices</h2><div class="btns nomt"><button class="btn" data-action="invnew">+ New invoice</button></div>` +
+    (list.length ? list.map(i => `<div class="card" data-action="invopen" data-id="${esc(i.id)}"><div class="row between"><div><b>#${esc(i.number)}</b> <span class="pill">${esc(i.status)}</span></div><div class="big">${money(invTotal(i))}</div></div><div>${esc(custName(i.customerId))} &middot; ${esc(jobOf(i.jobId).number || '')}</div><div class="mute">${esc(longDate(i.created))}</div></div>`).join('')
+      : '<div class="card empty">No invoices yet.</div>');
+}
+function renderInvoiceNew() {
+  const d = inv.draft, c = invCalc(d), jobs = db.jobs.filter(j => j.estimateId);
+  view.innerHTML = `<div class="row between"><h2>New invoice</h2><button class="btn sm ghost" data-action="invback">Back</button></div>
+    <div class="card"><label>Job</label><select data-v="jobId"><option value="">Select job...</option>${jobs.map(j => `<option value="${esc(j.id)}"${d.jobId === j.id ? ' selected' : ''}>${esc(j.number)} - ${esc(custName(j.customerId))}${j.name ? ' - ' + esc(j.name) : ''}</option>`).join('')}</select>
+    ${jobs.length ? '' : '<p class="mute">Invoices bill against an estimate. Create a job from an estimate first.</p>'}</div>
+    <h3>Billing lines</h3><div id="ilines">${d.lines.map((l, i) => invLineHTML(l, i, c)).join('')}</div>
+    <div class="btns"><button class="btn ghost" data-action="invaddline">+ Add billing line</button></div>
+    <h3>Notes</h3><div class="card"><textarea data-v="notes" rows="2" maxlength="500" placeholder="Optional message or payment terms">${esc(d.notes)}</textarea></div>
+    <div class="card totals" id="itot">${invSummaryHTML(d)}</div>
+    <div class="btns"><button class="btn" data-action="invsave">Create invoice</button></div>`;
+}
+function saveInvoice() {
+  const d = inv.draft, c = invCalc(d);
+  if (!c.j) return toast('Pick a job');
+  if (!(c.total > 0)) return toast('Enter an amount to bill');
+  if (c.total > c.remaining + .005) return toast('That is more than is left to bill on this estimate');
+  const i = { id: uid(), number: String(++db.seq.inv), jobId: c.j.id, estimateId: c.e.id, customerId: c.j.customerId, created: Date.now(), status: 'Unpaid', paidOn: '', notes: d.notes.trim(),
+    lines: d.lines.map((l, k) => ({ desc: invLineDesc(l, c.e), basis: l.basis, value: l.value, amount: c.amts[k] })).filter(l => l.amount > 0) };
+  db.invoices.push(i); c.j.updated = Date.now();
+  log('invoice', `Created invoice ${i.number} for ${custName(i.customerId)} - ${money(invTotal(i))}`);
+  persist(); inv = { mode: 'view', id: i.id, draft: null }; render(); window.scrollTo(0, 0);
+}
+function invoiceHTML(i) {
+  const c = custOf(i.customerId), j = jobOf(i.jobId), e = estById(i.estimateId), contract = e ? estTotal(e) : 0, total = invTotal(i);
+  const prior = r2(db.invoices.filter(x => x.jobId === i.jobId && x.created < i.created).reduce((s, x) => s + invTotal(x), 0));
+  return `<div class="paper">
+    <div class="ph"><div class="co"><b>${esc(COMPANY.name)}</b>${esc(COMPANY.legal)}<br>${esc(COMPANY.a1)}<br>${esc(COMPANY.a2)}<br>${esc(COMPANY.phone)}<br>${esc(COMPANY.email)}</div><img src="logo.png" alt="Zarch Electric"></div>
+    <div class="two"><div><h1>INVOICE</h1></div><div class="meta"><b>#${esc(i.number)}</b><br>${esc(longDate(i.created))}<br>${i.status === 'Paid' ? 'PAID ' + esc(i.paidOn) : 'Due on receipt'}</div></div>
+    <div class="two"><div><div class="lab">Bill to</div><b>${esc(c.name)}</b>${c.company ? '<br>' + esc(c.company) : ''}${c.address ? '<br>' + esc(c.address) : ''}${c.email ? '<br>' + esc(c.email) : ''}</div>
+      <div class="meta"><div class="lab">Project</div>${esc(j.number || '')}${j.name ? '<br>' + esc(j.name) : ''}${e ? '<br>Estimate ' + esc(e.number) : ''}</div></div>
+    <table><thead><tr><th>Description</th><th class="n">Amount</th></tr></thead><tbody>${i.lines.map(l => `<tr><td>${esc(l.desc)}</td><td class="n">${money(l.amount)}</td></tr>`).join('')}</tbody></table>
+    <div class="sum"><div><span>Contract total</span><span>${money(contract)}</span></div><div><span>Previously billed</span><span>${money(prior)}</span></div><div><span>This invoice</span><span>${money(total)}</span></div><div><span>Balance on contract</span><span>${money(contract - prior - total)}</span></div><div class="tot"><span>Amount due</span><span>${money(i.status === 'Paid' ? 0 : total)}</span></div></div>
+    ${i.notes ? `<div class="lab mt14">Notes</div><div class="terms">${esc(i.notes)}</div>` : ''}</div>`;
+}
+function renderInvoiceView() {
+  const i = db.invoices.find(x => x.id === inv.id); if (!i) { inv.mode = 'list'; return render(); }
+  view.innerHTML = `<div class="row between noprint"><h2>Invoice #${esc(i.number)}</h2><button class="btn sm ghost" data-action="invback">Back</button></div>
+    ${invoiceHTML(i)}
+    <div class="btns noprint"><button class="btn" data-action="print">Print / Save as PDF</button><button class="btn" data-action="invemail">Email</button></div>
+    <div class="btns noprint"><button class="btn ghost" data-action="invpaid">${i.status === 'Paid' ? 'Mark as unpaid' : 'Mark as paid'}</button><button class="btn danger" data-action="invdelete">Delete</button></div>`;
+}
+function emailInvoice(i) {
+  const c = custOf(i.customerId), j = jobOf(i.jobId);
+  const body = [`Hello ${c.name || ''},`, '', `Please find invoice #${i.number}${j.name ? ' for ' + j.name : ''}.`, '', ...i.lines.map(l => `- ${l.desc}: ${money(l.amount)}`), '', `Amount due: ${money(invTotal(i))}`, '', i.notes || '', '', 'Thank you,', COMPANY.name, COMPANY.phone, COMPANY.email].join('\n');
+  const a = document.createElement('a');
+  a.href = `mailto:${encodeURIComponent(c.email || '')}?subject=${encodeURIComponent(`Invoice #${i.number} - ${COMPANY.name}`)}&body=${encodeURIComponent(body)}`;
+  a.click(); log('invoice', `Opened email for invoice ${i.number} to ${c.name}`); persist();
+}
+function invUpdate(d) {
+  const c = invCalc(d); d.lines.forEach((l, i) => { const a = $('#ia-' + i); if (a) a.value = (c.amts[i] || 0).toFixed(2); });
+  const t = $('#itot'); if (t) t.innerHTML = invSummaryHTML(d);
+}
+
 /* ---------- CSV / backup ---------- */
 function parseCSV(text) {
   const rows = []; let row = [], f = '', q = false;
@@ -367,6 +533,26 @@ document.addEventListener('click', ev => {
       if (x.id) Object.assign(db.catalog.find(c => c.id === x.id), rec); else db.catalog.push({ id: uid(), ...rec });
       log('catalog', `${x.id ? 'Updated' : 'Added'} catalog item ${rec.item} - ${money(num(rec.cost))}`); persist(); cat = { mode: 'list', draft: null }; toast('Saved'); return render(); }
     case 'catdelete': { if (!confirm('Delete this catalog item?')) return; db.catalog = db.catalog.filter(c => c.id !== cat.draft.id); persist(); cat = { mode: 'list', draft: null }; toast('Deleted'); return render(); }
+    case 'mkjob': { const e = saveEstimate(); if (!e) return; let j = db.jobs.find(x => x.id === e.jobId); if (!j) j = makeJob(e.customerId, e.jobName, e.id);
+      jb = { mode: 'detail', id: j.id, draft: null }; est.mode = 'list'; est.draft = null; return setTab('jobs'); }
+    case 'jobnew': jb = { mode: 'new', id: null, draft: { customerId: '', name: '', estimateId: '' } }; return render();
+    case 'jobback': jb = { mode: 'list', id: null, draft: null }; return render();
+    case 'jobcreate': { const x = jb.draft; if (!x.customerId) return toast('Pick a customer'); const j = makeJob(x.customerId, x.name.trim(), x.estimateId); jb = { mode: 'detail', id: j.id, draft: null }; return render(); }
+    case 'openjob': jb = { mode: 'detail', id: el.dataset.id, draft: null }; return render();
+    case 'jobinvoice': inv = { mode: 'new', id: null, draft: newInvDraft(jb.id) }; return setTab('invoices');
+    case 'jobproposal': { const j = jobOf(jb.id); est = { sub: 'estimates', mode: 'proposal', viewId: j.estimateId, draft: null, picker: false }; return setTab('estimates'); }
+    case 'addphoto': return $('#photofile').click();
+    case 'delphoto': { if (!confirm('Delete this photo?')) return; return PH.del(el.dataset.id).then(() => loadGallery(jb.id)); }
+    case 'invnew': inv = { mode: 'new', id: null, draft: newInvDraft('') }; return render();
+    case 'invback': inv = { mode: 'list', id: null, draft: null }; return render();
+    case 'invopen': inv = { mode: 'view', id: el.dataset.id, draft: null }; return render();
+    case 'invaddline': inv.draft.lines.push(blankInvLine()); return renderInvoiceNew();
+    case 'invrm': { const ls = inv.draft.lines; if (ls.length > 1) ls.splice(+el.dataset.i, 1); else ls[0] = blankInvLine(); return renderInvoiceNew(); }
+    case 'invsave': return saveInvoice();
+    case 'invpaid': { const i = db.invoices.find(x => x.id === inv.id); if (!i) return; i.status = i.status === 'Paid' ? 'Unpaid' : 'Paid'; i.paidOn = i.status === 'Paid' ? todayISO() : '';
+      log('invoice', `Invoice ${i.number} marked ${i.status.toLowerCase()} - ${money(invTotal(i))}`); persist(); return render(); }
+    case 'invdelete': { const i = db.invoices.find(x => x.id === inv.id); if (!i || !confirm('Delete this invoice?')) return; db.invoices = db.invoices.filter(x => x !== i); log('invoice', `Deleted invoice ${i.number}`); persist(); inv = { mode: 'list', id: null, draft: null }; toast('Deleted'); return render(); }
+    case 'invemail': return emailInvoice(db.invoices.find(x => x.id === inv.id));
     case 'import-cust': return $('#csvfile').click();
     case 'import-cat': return $('#catfile').click();
     case 'restore': return $('#bakfile').click();
@@ -381,6 +567,9 @@ view.addEventListener('input', ev => {
   const t = ev.target;
   if (t.dataset.q) { const box = $('#catlist'); if (box) box.innerHTML = catRowsHTML(t.value, t.dataset.q === 'pick' ? 'pick' : 'catedit'); return; }
   if (t.dataset.k && cat.draft) { cat.draft[t.dataset.k] = t.value; return; }
+  if (t.tagName === 'SELECT') return;
+  if (t.dataset.j !== undefined && jb.draft) { jb.draft[t.dataset.j] = t.value; return; }
+  if (t.dataset.v !== undefined && inv.draft) { const dd = inv.draft; if (t.dataset.i !== undefined) dd.lines[+t.dataset.i][t.dataset.v] = t.value; else dd[t.dataset.v] = t.value; invUpdate(dd); return; }
   const d = est.draft; if (!d || tab !== 'estimates') return;
   if (t.dataset.c) { d.newCust = d.newCust || {}; d.newCust[t.dataset.c] = t.value; return; }
   const f = t.dataset.f; if (!f) return;
@@ -397,11 +586,23 @@ view.addEventListener('change', ev => {
   if (t.id === 'bakfile') return readFile(t, txt => {
     try { const n = JSON.parse(txt); if (n.v !== 1 || !Array.isArray(n.estimates)) throw 0;
       if (!confirm('Replace everything on this device with the backup?')) return;
-      n.catalog = n.catalog || []; n.seq = n.seq || { est: 1004 }; db = n; persist(); toast('Backup restored'); render(); } catch { toast('That is not a valid backup file'); } });
+      db = migrate(n); persist(); toast('Backup restored'); render(); } catch { toast('That is not a valid backup file'); } });
+  if (t.id === 'photofile') { const fs = [...t.files]; t.value = ''; return addPhotos(fs); }
+  if (t.dataset.js === 'status') { const j = db.jobs.find(x => x.id === jb.id); if (j) { j.status = t.value; j.updated = Date.now(); log('job', `${j.number} marked ${j.status}`); persist(); toast('Updated'); } return; }
+  if (t.dataset.j !== undefined && jb.draft && t.tagName === 'SELECT') {
+    const x = jb.draft; x[t.dataset.j] = t.value;
+    if (t.dataset.j === 'customerId') x.estimateId = '';
+    if (t.dataset.j === 'estimateId') { const e = estById(t.value); if (e) { x.customerId = e.customerId; if (!x.name) x.name = e.jobName || ''; } }
+    return renderJobNew();
+  }
+  if (t.dataset.v !== undefined && inv.draft && t.tagName === 'SELECT') {
+    const dd = inv.draft; if (t.dataset.i !== undefined) dd.lines[+t.dataset.i][t.dataset.v] = t.value; else dd[t.dataset.v] = t.value;
+    return renderInvoiceNew();
+  }
   if (d && t.dataset.f === 'customerId') { d.customerId = t.value; if (t.value === '__new' && !d.newCust) d.newCust = {}; renderEditor(); }
 });
 
-/* ---------- splash: lightning across the whole screen ---------- */
+/* ---------- splash: lightning arcing out of the spark in the Z ---------- */
 function splash() {
   const sp = $('#splash'), cv = $('#arc'), img = $('.mark img');
   const done = () => { sp.classList.add('hide'); setTimeout(() => sp.remove(), 700); };
@@ -413,53 +614,40 @@ function splash() {
   const stroke = (pts, w, hot) => {
     ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    ctx.strokeStyle = `rgba(60,170,255,${.22 * hot})`; ctx.lineWidth = w * 6; ctx.stroke();
-    ctx.strokeStyle = `rgba(130,225,255,${.7 * hot})`; ctx.lineWidth = w * 2.4; ctx.stroke();
+    ctx.strokeStyle = `rgba(60,170,255,${.2 * hot})`; ctx.lineWidth = w * 5; ctx.stroke();
+    ctx.strokeStyle = `rgba(130,225,255,${.65 * hot})`; ctx.lineWidth = w * 2.2; ctx.stroke();
     ctx.strokeStyle = `rgba(255,255,255,${hot})`; ctx.lineWidth = w; ctx.stroke();
   };
   const bolt = (x0, y0, x1, y1, jit, w, depth, hot) => {
-    const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len, n = Math.max(6, len / 26 | 0);
+    const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len, n = Math.max(6, len / 24 | 0);
     const pts = [[x0, y0]];
     for (let i = 1; i < n; i++) { const o = (Math.random() - .5) * jit; pts.push([x0 + dx * i / n + nx * o, y0 + dy * i / n + ny * o]); }
     pts.push([x1, y1]); stroke(pts, w, hot);
-    if (depth > 0) for (let i = 2; i < n - 1; i += 2) if (Math.random() < .5) {
-      const ang = Math.atan2(dy, dx) + (Math.random() < .5 ? -1 : 1) * (.4 + Math.random() * .8), L = len * (.18 + Math.random() * .25);
-      bolt(pts[i][0], pts[i][1], pts[i][0] + Math.cos(ang) * L, pts[i][1] + Math.sin(ang) * L, jit * .7, w * .65, depth - 1, hot * .85);
-    }
+    if (depth > 0 && Math.random() < .6) { const i = 2 + (Math.random() * (n - 4) | 0), ang = Math.atan2(dy, dx) + (Math.random() < .5 ? -1 : 1) * (.5 + Math.random() * .6), L = len * .3;
+      bolt(pts[i][0], pts[i][1], pts[i][0] + Math.cos(ang) * L, pts[i][1] + Math.sin(ang) * L, jit * .7, w * .65, depth - 1, hot * .8); }
   };
   let parts = [], last = 0, t0 = 0;
   const go = () => {
     t0 = performance.now();
     (function frame(now) {
       const t = now - t0;
-      if (t > 3300) { ctx.clearRect(0, 0, W, H); return done(); }
-      if (now - last > 55) {
+      if (t > 2600) { ctx.clearRect(0, 0, W, H); return done(); }
+      if (now - last > 60) {
         last = now; ctx.clearRect(0, 0, W, H);
         ctx.globalCompositeOperation = 'lighter';
-        const [x, y] = spark(), k = Math.min(1, t / 900), big = t > 2300 && t < 2700;
-        const R = Math.max(W, H);
-        const g = ctx.createRadialGradient(x, y, 0, x, y, R * (.12 + .1 * k));
-        g.addColorStop(0, `rgba(255,245,210,${.7 * k})`); g.addColorStop(.4, `rgba(80,190,255,${.25 * k})`); g.addColorStop(1, 'rgba(40,120,255,0)');
+        const [x, y] = spark(), k = Math.min(1, t / 800), R = Math.max(W, H);
+        const g = ctx.createRadialGradient(x, y, 0, x, y, R * (.08 + .05 * k));
+        g.addColorStop(0, `rgba(255,245,210,${.55 * k})`); g.addColorStop(.45, `rgba(80,190,255,${.18 * k})`); g.addColorStop(1, 'rgba(40,120,255,0)');
         ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-        const n = 3 + Math.round(4 * k) + (big ? 4 : 0);
-        for (let i = 0; i < n; i++) {
-          let tx, ty; const r = Math.random();
-          if (r < .5) { const a = Math.random() * 6.283, d = R * (.35 + Math.random() * .5); tx = x + Math.cos(a) * d; ty = y + Math.sin(a) * d; }
-          else if (r < .8) { tx = Math.random() < .5 ? 0 : W; ty = Math.random() * H; }
-          else { tx = Math.random() * W; ty = Math.random() < .5 ? 0 : H; }
-          bolt(x, y, tx, ty, R * .09, 1.2 + Math.random() * .8, 2, .55 + .45 * k);
-        }
-        // arcs hugging the Z itself
+        const n = 2 + Math.round(2 * k);
+        for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, d = R * (.14 + Math.random() * .2); bolt(x, y, x + Math.cos(a) * d, y + Math.sin(a) * d, R * .04, 1.1 + Math.random() * .5, 1, .5 + .4 * k); }
         const r = img.getBoundingClientRect();
-        [[.74, .02], [.74, .13], [.23, .68], [.74, .6]].forEach(([ex, ey]) => { if (Math.random() < .6) bolt(x, y, r.left + ex * r.width, r.top + ey * r.height, r.width * .05, 1.2, 1, k); });
-        for (let i = 0; i < 4 + (big ? 14 : 0); i++) { const a = Math.random() * 6.283, s = 120 + Math.random() * 360; parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life: .5 + Math.random() * .5 }); }
-        parts = parts.filter(p => (p.life -= .055) > 0);
+        [[.74, .02], [.74, .13], [.23, .68], [.74, .6]].forEach(([ex, ey]) => { if (Math.random() < .35) bolt(x, y, r.left + ex * r.width, r.top + ey * r.height, r.width * .05, 1.1, 0, k); });
+        for (let i = 0; i < 2; i++) { const a = Math.random() * 6.283, sp2 = 90 + Math.random() * 200; parts.push({ x, y, vx: Math.cos(a) * sp2, vy: Math.sin(a) * sp2 - 30, life: .45 + Math.random() * .4 }); }
+        parts = parts.filter(p => (p.life -= .06) > 0);
         ctx.fillStyle = '#bfefff';
-        parts.forEach(p => { p.x += p.vx * .055; p.y += p.vy * .055; p.vy += 260 * .055; ctx.globalAlpha = Math.min(1, p.life * 2); ctx.fillRect(p.x, p.y, 2.2, 2.2); });
-        ctx.globalAlpha = 1;
-        const flash = big ? .35 : (Math.random() < .07 * k ? .12 : 0);
-        if (flash) { ctx.fillStyle = `rgba(170,225,255,${flash})`; ctx.fillRect(0, 0, W, H); }
-        ctx.globalCompositeOperation = 'source-over';
+        parts.forEach(p => { p.x += p.vx * .06; p.y += p.vy * .06; p.vy += 220 * .06; ctx.globalAlpha = Math.min(1, p.life * 2); ctx.fillRect(p.x, p.y, 2, 2); });
+        ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
       }
       requestAnimationFrame(frame);
     })(performance.now());

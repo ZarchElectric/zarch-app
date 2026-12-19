@@ -90,3 +90,4 @@ input[readonly]{background:#16262c;font-weight:700;color:#bff0f6}
 }
 .paper .mt14{margin-top:14px}
 .paper .scope{margin:2px 0 8px}
+.photo img{width:100%;border-radius:8px;margin-bottom:8px;display:block}
