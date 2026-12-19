@@ -929,47 +929,73 @@ view.addEventListener('change', ev => {
   if (d && t.dataset.f === 'customerId') { d.customerId = t.value; if (t.value === '__new' && !d.newCust) d.newCust = {}; renderEditor(); }
 });
 
-/* ---------- splash: small sparks jumping across the gap between the two wires, 2 seconds ---------- */
+/* ---------- splash: a crackle across the wire gap grows into a few branching bolts that reach the screen edges ---------- */
 function splash() {
   const sp = $('#splash'), cv = $('#arc'), img = $('.mark img');
   const done = () => { sp.classList.add('hide'); setTimeout(() => sp.remove(), 600); };
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setTimeout(done, 900);
   const ctx = cv.getContext('2d'); let W = 0, H = 0;
-  const size = () => { const dpr = Math.min(devicePixelRatio || 1, 2); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
+  const size = () => { const dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
   size(); addEventListener('resize', size);
-  const A = [.468, .378], B = [.524, .336];            // the two cut wire ends, as fractions of the logo
-  const spark = (p, q, jit, w, hot) => {
-    const dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len, n = 6;
-    ctx.beginPath(); ctx.moveTo(p[0], p[1]);
-    for (let i = 1; i < n; i++) { const o = (Math.random() - .5) * jit; ctx.lineTo(p[0] + dx * i / n + nx * o, p[1] + dy * i / n + ny * o); }
-    ctx.lineTo(q[0], q[1]); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    ctx.strokeStyle = `rgba(80,190,255,${.3 * hot})`; ctx.lineWidth = w * 4; ctx.stroke();
-    ctx.strokeStyle = `rgba(160,235,255,${.8 * hot})`; ctx.lineWidth = w * 2; ctx.stroke();
-    ctx.strokeStyle = `rgba(255,255,255,${hot})`; ctx.lineWidth = w; ctx.stroke();
+  const TOTAL = 2600, GROW0 = 700, GROW1 = 2000;
+  const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = v => v * v * (3 - 2 * v);
+  const jag = (p, q) => {                                   // midpoint displacement: a natural jagged bolt
+    let pts = [p, q];
+    for (let k = 0; k < 8; k++) {
+      const n = [pts[0]];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy);
+        if (l < 6) { n.push(b); continue; }
+        const o = (Math.random() - .5) * l * .5;
+        n.push([(a[0] + b[0]) / 2 - dy / l * o, (a[1] + b[1]) / 2 + dx / l * o], b);
+      }
+      pts = n;
+    }
+    return pts;
   };
-  let parts = [], last = 0, t0 = 0;
+  const bolts = (p, q, w, depth, out) => {                  // a bolt plus thin forks that peel off it
+    const pts = jag(p, q); out.push({ pts, w });
+    if (depth > 2) return;
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1]), ang = Math.atan2(q[1] - p[1], q[0] - p[0]);
+    for (let i = Math.floor(pts.length * .15); i < pts.length * .85; i += Math.max(6, Math.floor(pts.length / rnd(4, 7)))) {
+      if (Math.random() > (depth ? .35 : .6)) continue;
+      const a2 = ang + (Math.random() < .5 ? -1 : 1) * rnd(.3, .8), l2 = len * rnd(.14, .3) * (1 - i / pts.length * .6), s0 = pts[i];
+      bolts(s0, [s0[0] + Math.cos(a2) * l2, s0[1] + Math.sin(a2) * l2], w * .55, depth + 1, out);
+    }
+  };
+  const stroke = (pts, w, a) => {
+    ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.strokeStyle = `rgba(30,110,255,${.18 * a})`; ctx.lineWidth = w * 7; ctx.stroke();
+    ctx.strokeStyle = `rgba(90,175,255,${.55 * a})`; ctx.lineWidth = w * 3; ctx.stroke();
+    ctx.strokeStyle = `rgba(215,240,255,${a})`; ctx.lineWidth = w; ctx.stroke();
+  };
+  const dirs = [-12, 192, -44, 224, 30].map(d => d * Math.PI / 180);       // five main bolts, wide to the sides
+  const reach = (m, ang) => { const c = Math.cos(ang), s2 = Math.sin(ang), tx = c > 0 ? (W - m[0]) / c : c < 0 ? -m[0] / c : 1e9, ty = s2 > 0 ? (H - m[1]) / s2 : s2 < 0 ? -m[1] / s2 : 1e9; return Math.min(tx, ty, W * .75); };
+  let shapes = [], lastGen = 0, t0 = 0;
   const go = () => {
     t0 = performance.now();
     (function frame(now) {
       const t = now - t0;
-      if (t > 2000) { ctx.clearRect(0, 0, W, H); return done(); }
-      if (now - last > 70) {
-        last = now; ctx.clearRect(0, 0, W, H);
-        const a = [A[0] * W, A[1] * H], b = [B[0] * W, B[1] * H], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-        const k = Math.min(1, t / 500), fade = t > 1700 ? Math.max(0, (2000 - t) / 300) : 1, e = k * fade;
-        const g = ctx.createRadialGradient(mid[0], mid[1], 0, mid[0], mid[1], W * .09);
-        g.addColorStop(0, `rgba(255,245,210,${.4 * e})`); g.addColorStop(1, 'rgba(255,220,120,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-        for (let i = -1; i <= 1; i++) {                 // three sparks across the gap, side by side, each flickering on its own
-          if (Math.random() > .45 + .5 * e) continue;
-          const o = i * W * .012;
-          spark([a[0] + o * .6, a[1] + o], [b[0] + o * .6, b[1] + o], W * (.018 + Math.random() * .014), i ? .8 : 1, e);
-        }
-        if (Math.random() < .7 * e) { const an = Math.random() * 6.283, sp2 = 30 + Math.random() * 80; parts.push({ x: mid[0], y: mid[1], vx: Math.cos(an) * sp2, vy: Math.sin(an) * sp2 - 20, life: .4 + Math.random() * .3 }); }
-        parts = parts.filter(p => (p.life -= .07) > 0);
-        ctx.fillStyle = '#d8f6ff';
-        parts.forEach(p => { p.x += p.vx * .07; p.y += p.vy * .07; p.vy += 160 * .07; ctx.globalAlpha = Math.min(1, p.life * 2) * fade; ctx.fillRect(p.x, p.y, 1.8, 1.8); });
-        ctx.globalAlpha = 1;
+      if (t > TOTAL) { ctx.clearRect(0, 0, W, H); return done(); }
+      const r = img.getBoundingClientRect(), a = [r.left + .468 * r.width, r.top + .378 * r.height], b = [r.left + .524 * r.width, r.top + .336 * r.height], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const g = ease(clamp((t - GROW0) / (GROW1 - GROW0), 0, 1)), fade = t > TOTAL - 350 ? clamp((TOTAL - t) / 350, 0, 1) : 1, gapLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (now - lastGen > 100) {                             // new bolt shapes ten times a second: that is the crackle
+        lastGen = now; shapes = [];
+        const small = []; bolts(a, b, 1, 1, small); if (Math.random() < .6) bolts(a, b, .8, 2, small); shapes.push(...small.map(s => ({ ...s, kind: 'gap' })));
+        dirs.forEach((d, i) => {
+          if (t < GROW0 + i * 170) return;
+          const ang = d + rnd(-.1, .1), L = gapLen * 1.2 + (reach(mid, ang) - gapLen * 1.2) * g;
+          const out = []; bolts(mid, [mid[0] + Math.cos(ang) * L, mid[1] + Math.sin(ang) * L], 2.1, 0, out); shapes.push(...out.map(s => ({ ...s, kind: 'main' })));
+        });
       }
+      ctx.clearRect(0, 0, W, H); ctx.globalCompositeOperation = 'lighter';
+      const R = r.width * .09 + W * .2 * g, glow = ctx.createRadialGradient(mid[0], mid[1], 0, mid[0], mid[1], R);
+      glow.addColorStop(0, `rgba(235,248,255,${(.55 + .3 * g) * fade})`); glow.addColorStop(.25, `rgba(110,185,255,${.35 * fade})`); glow.addColorStop(1, 'rgba(30,100,255,0)');
+      ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+      const fl = (.78 + Math.random() * .22) * fade;
+      shapes.forEach(sh => stroke(sh.pts, sh.w * (sh.kind === 'gap' ? .9 : 1) * (r.width / 280), fl * (sh.kind === 'gap' && g > .5 ? 1 - (g - .5) : 1)));
+      ctx.globalCompositeOperation = 'source-over';
       requestAnimationFrame(frame);
     })(performance.now());
   };
