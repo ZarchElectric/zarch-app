@@ -15,8 +15,8 @@ const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors L
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
 /* ---------- storage (swap this adapter for Google Drive in a later stage) ---------- */
-const blank = () => ({ v: 1, customers: [], estimates: [], catalog: [], jobs: [], invoices: [], activity: [], settings: { matTax: '7' }, seq: { est: 1004, job: 1000, inv: 1015 } });
-const migrate = d => { d.settings = d.settings || {}; if (d.settings.matTax == null) d.settings.matTax = '7'; d.catalog = d.catalog || []; d.jobs = d.jobs || []; d.invoices = d.invoices || []; d.seq = d.seq || {}; d.seq.est = Math.max(d.seq.est || 0, 1004); d.seq.job = Math.max(d.seq.job || 0, 1000); d.seq.inv = Math.max(d.seq.inv || 0, 1015); return d; };
+const blank = () => ({ v: 1, customers: [], estimates: [], catalog: [], jobs: [], invoices: [], activity: [], settings: { matTax: '7' }, deleted: [], settingsU: 0, seq: { est: 1004, job: 1000, inv: 1015 } });
+const migrate = d => { d.deleted = d.deleted || []; d.settingsU = d.settingsU || 0; d.customers = d.customers || []; d.estimates = d.estimates || []; d.activity = d.activity || []; d.settings = d.settings || {}; if (d.settings.matTax == null) d.settings.matTax = '7'; d.catalog = d.catalog || []; d.jobs = d.jobs || []; d.invoices = d.invoices || []; d.seq = d.seq || {}; d.seq.est = Math.max(d.seq.est || 0, 1004); d.seq.job = Math.max(d.seq.job || 0, 1000); d.seq.inv = Math.max(d.seq.inv || 0, 1015); return d; };
 const Store = {
   load() {
     try {
@@ -29,7 +29,105 @@ const Store = {
 };
 let db = Store.load();
 let user = (localStorage.getItem('zarch.user') || '').trim();
-const persist = () => Store.save(db);
+
+/* ---------- shared sync through Google Drive (one JSON file, merged record by record) ---------- */
+const CLIENT_ID = '345504503250-qlmjkbledbp9urcsjiftkcq44gonlij6.apps.googleusercontent.com';
+const DRIVE_FILE = 'zarch-data.json', COLS = ['customers', 'estimates', 'catalog', 'jobs', 'invoices'];
+const hsh = x => { let h = 5381; for (let i = 0; i < x.length; i++) h = ((h << 5) + h + x.charCodeAt(i)) | 0; return h; };
+const noU = r => { const o = { ...r }; delete o._u; return o; };
+let snap = {}; try { snap = JSON.parse(localStorage.getItem('zarch.snap')) || {}; } catch {}
+const rebase = d => { snap = {}; COLS.forEach(c => d[c].forEach(r => { if (r.id) snap[r.id] = hsh(JSON.stringify(noU(r))); })); snap._settings = hsh(JSON.stringify(d.settings)); localStorage.setItem('zarch.snap', JSON.stringify(snap)); };
+function stamp(d) {                                  // mark changed records, remember deletions
+  const now = Date.now(), seen = {};
+  COLS.forEach(c => d[c].forEach(r => { if (!r.id) return; seen[r.id] = 1; const h = hsh(JSON.stringify(noU(r))); if (snap[r.id] !== h) { r._u = now; snap[r.id] = h; } }));
+  for (const id in snap) if (id !== '_settings' && !seen[id]) { d.deleted.push({ id, t: now }); delete snap[id]; }
+  const sh = hsh(JSON.stringify(d.settings)); if (snap._settings !== sh) { d.settingsU = now; snap._settings = sh; }
+  d.deleted = d.deleted.filter(x => x.t > now - 90 * 864e5);
+  localStorage.setItem('zarch.snap', JSON.stringify(snap));
+}
+function merge(a, b) {                               // a = this phone, b = Drive copy; newest change per record wins
+  const out = JSON.parse(JSON.stringify(a)), dels = new Map();
+  [...(a.deleted || []), ...(b.deleted || [])].forEach(x => { const p = dels.get(x.id); if (!p || x.t > p.t) dels.set(x.id, x); });
+  COLS.forEach(c => {
+    const m = new Map(); (a[c] || []).forEach(r => m.set(r.id, r));
+    (b[c] || []).forEach(r => { const p = m.get(r.id); if (!p || (r._u || 0) > (p._u || 0)) m.set(r.id, r); });
+    out[c] = [...m.values()].filter(r => { const x = dels.get(r.id); return !(x && x.t >= (r._u || 0)); });
+  });
+  const am = new Map(); [...(a.activity || []), ...(b.activity || [])].forEach(x => am.set(x.id, x));
+  out.activity = [...am.values()].sort((x, y) => x.ts - y.ts).slice(-500);
+  out.seq = {}; ['est', 'job', 'inv'].forEach(k => out.seq[k] = Math.max((a.seq || {})[k] || 0, (b.seq || {})[k] || 0));
+  if ((b.settingsU || 0) > (a.settingsU || 0)) { out.settings = b.settings; out.settingsU = b.settingsU; }
+  out.deleted = [...dels.values()];
+  return migrate(out);
+}
+let tok = null, tokExp = 0, tc = null, syncing = false, again = false, syncTimer = 0, dirtyView = false, syncState = 'off', lastSync = 0;
+try { const t = JSON.parse(localStorage.getItem('zarch.tok')); if (t && t.exp > Date.now()) { tok = t.v; tokExp = t.exp; } } catch {}
+const wantDrive = () => localStorage.getItem('zarch.drive') === '1';
+const loadGIS = () => window.google && google.accounts && google.accounts.oauth2 ? Promise.resolve() :
+  new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = res; s.onerror = () => rej(new Error('gis')); document.head.appendChild(s); });
+function getToken() {
+  return loadGIS().then(() => new Promise((res, rej) => {
+    const to = setTimeout(() => rej(new Error('auth')), 20000);
+    tc = tc || google.accounts.oauth2.initTokenClient({ client_id: CLIENT_ID, scope: 'https://www.googleapis.com/auth/drive.file', hint: COMPANY.email, callback: () => {} });
+    tc.callback = r => { clearTimeout(to); if (r.error) return rej(new Error('auth')); tok = r.access_token; tokExp = Date.now() + (r.expires_in - 120) * 1000; localStorage.setItem('zarch.tok', JSON.stringify({ v: tok, exp: tokExp })); res(tok); };
+    tc.error_callback = () => { clearTimeout(to); rej(new Error('auth')); };
+    tc.requestAccessToken({ prompt: '' });
+  }));
+}
+async function gfetch(url, opt = {}) {
+  const r = await fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + tok } });
+  if (r.status === 401 || r.status === 403) { tok = null; localStorage.removeItem('zarch.tok'); throw new Error('auth'); }
+  if (!r.ok) throw new Error('drive' + r.status);
+  return r;
+}
+const GAPI = 'https://www.googleapis.com/drive/v3/files', GUP = 'https://www.googleapis.com/upload/drive/v3/files';
+async function findFile() { const j = await (await gfetch(`${GAPI}?q=${encodeURIComponent(`name='${DRIVE_FILE}' and trashed=false`)}&orderBy=createdTime&fields=files(id)`)).json(); return j.files && j.files[0] ? j.files[0].id : ''; }
+async function driveRead(fid) { const r = await gfetch(`${GAPI}/${fid}?alt=media`); try { return await r.json(); } catch { return null; } }
+async function createFile(data) {
+  const b = 'zb' + Date.now();
+  const body = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: DRIVE_FILE, mimeType: 'application/json' })}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${data}\r\n--${b}--`;
+  return (await (await gfetch(`${GUP}?uploadType=multipart&fields=id`, { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body })).json()).id;
+}
+const putFile = (fid, data) => gfetch(`${GUP}/${fid}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: data });
+const editing = () => !!(est.draft || inv.draft || jb.draft || cat.draft) || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
+function setSync(st) { syncState = st; const el = $('#syncst'); if (!el) return; el.className = 'sync ' + st; el.textContent = syncLabel(); const s2 = $('#syncline'); if (s2) s2.textContent = syncLabel(true); }
+function syncLabel(long) {
+  const hm = lastSync ? new Date(lastSync).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  return { off: long ? 'Not connected. Data is on this phone only.' : 'Connect', busy: 'Syncing...', ok: long ? `Shared and up to date (${hm})` : 'Synced', auth: long ? 'Needs sign-in. Tap Connect or the badge at the top.' : 'Tap to sign in', err: long ? 'No connection. Will retry.' : 'Offline' }[syncState];
+}
+async function sync() {
+  if (!wantDrive()) return setSync('off');
+  if (navigator.onLine === false) return setSync('err');
+  if (syncing) { again = true; return; }
+  syncing = true; setSync('busy');
+  try {
+    if (!tok || Date.now() > tokExp) { tok = null; await getToken(); }
+    if (dirtyView && !editing()) { dirtyView = false; render(); }
+    let fid = localStorage.getItem('zarch.fid') || '', remote = null;
+    if (fid) { try { remote = await driveRead(fid); } catch (e) { if (e.message === 'auth') throw e; fid = ''; } }
+    if (!fid) { fid = await findFile(); if (fid) remote = await driveRead(fid); }
+    if (!fid) { fid = await createFile(JSON.stringify(db)); localStorage.setItem('zarch.fid', fid); }
+    else {
+      localStorage.setItem('zarch.fid', fid);
+      if (!remote || remote.v !== 1) await putFile(fid, JSON.stringify(db));
+      else {
+        const merged = merge(db, remote), ms = JSON.stringify(merged);
+        const localChanged = ms !== JSON.stringify(db), remoteChanged = ms !== JSON.stringify(remote);
+        db = merged; rebase(db); Store.save(db);
+        if (remoteChanged) await putFile(fid, ms);
+        if (localChanged) { if (editing()) dirtyView = true; else render(); }
+      }
+    }
+    lastSync = Date.now(); setSync('ok');
+  } catch (e) { setSync(e.message === 'auth' || e.message === 'gis' ? 'auth' : 'err'); }
+  finally { syncing = false; if (again) { again = false; setTimeout(sync, 400); } }
+}
+async function connectDrive() {
+  try { await getToken(); localStorage.setItem('zarch.drive', '1'); toast('Connected to Google Drive'); } catch { toast('Google sign-in was not completed'); return setSync('auth'); }
+  sync();
+}
+const syncTap = () => (!wantDrive() || !tok || Date.now() > tokExp) ? connectDrive() : sync();
+const persist = () => { stamp(db); Store.save(db); if (wantDrive()) { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 2000); } };
 function log(type, text) {
   db.activity.push({ id: uid(), ts: Date.now(), user: user || 'Unknown', type, text });
   if (db.activity.length > 500) db.activity = db.activity.slice(-500);
@@ -97,7 +195,10 @@ function renderSummary() {
       <div class="row"><input id="who" value="${esc(user)}" maxlength="40"><button class="btn sm ghost" data-action="setuser">Save</button></div>
       <label>Sales tax on materials (%), added to your cost</label>
       <div class="row"><input id="mattax" inputmode="decimal" value="${esc(db.settings.matTax)}"><button class="btn sm ghost" data-action="savetax">Save</button></div>
-      <p class="mute">Data is saved on this device only for now. Shared sync through Google Drive is a later step, so use Backup regularly. Job photos stay on the device that took them and are not in backups yet.</p>
+      <label>Shared sync (Google Drive)</label>
+      <p class="mute" id="syncline">${esc(syncLabel(true))}</p>
+      <div class="btns"><button class="btn" data-action="drive">${wantDrive() ? 'Sync now' : 'Connect Google Drive'}</button></div>
+      <p class="mute">Everyone signed in sees the same estimates, jobs, invoices, catalog and activity, refreshed about every 25 seconds. Job photos stay on the phone that took them for now. Keep using Backup now and then.</p>
       <div class="btns"><button class="btn ghost" data-action="import-cust">Import customers (CSV)</button></div>
       <div class="btns"><button class="btn ghost" data-action="import-cat">Import price catalog (CSV)</button></div>
       <div class="btns"><button class="btn ghost" data-action="backup">Download backup</button><button class="btn ghost" data-action="restore">Restore backup</button></div>
@@ -559,6 +660,7 @@ document.addEventListener('click', ev => {
       log('invoice', `Invoice ${i.number} marked ${i.status.toLowerCase()} - ${money(invTotal(i))}`); persist(); return render(); }
     case 'invdelete': { const i = db.invoices.find(x => x.id === inv.id); if (!i || !confirm('Delete this invoice?')) return; db.invoices = db.invoices.filter(x => x !== i); log('invoice', `Deleted invoice ${i.number}`); persist(); inv = { mode: 'list', id: null, draft: null }; toast('Deleted'); return render(); }
     case 'invemail': return emailInvoice(db.invoices.find(x => x.id === inv.id));
+    case 'drive': return syncTap();
     case 'savetax': { const v = num($('#mattax').value); if (v < 0 || v > 20) return toast('Enter a rate like 7'); db.settings.matTax = String(v); persist(); return toast('Saved. Applies to new items.'); }
     case 'import-cust': return $('#csvfile').click();
     case 'import-cat': return $('#catfile').click();
@@ -654,4 +756,11 @@ function splash() {
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 splash();
 render();
+if (!$('#syncst')) { const el = document.createElement('button'); el.id = 'syncst'; el.type = 'button'; $('header.top').insertBefore(el, $('#whoami')); el.addEventListener('click', syncTap); }
+setSync(wantDrive() ? 'busy' : 'off');
+loadGIS().catch(() => {});
+if (wantDrive()) sync();
+setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 25000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+addEventListener('online', sync);
 })();

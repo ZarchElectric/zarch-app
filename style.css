@@ -93,3 +93,5 @@ input[readonly]{background:#16262c;font-weight:700;color:#bff0f6}
 .photo img{width:100%;border-radius:8px;margin-bottom:8px;display:block}
 label.chk{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink);margin:10px 0 0}
 input[type=checkbox]{width:20px;height:20px;padding:0;accent-color:var(--teal);flex:none}
+#syncst{margin-left:auto;margin-right:8px;border:1px solid var(--line,#2a3a42);background:transparent;color:var(--mute,#8aa);font-size:11px;padding:4px 9px;border-radius:999px}
+#syncst.ok{color:#5fd08a;border-color:#2e6b48}#syncst.busy{color:var(--teal)}#syncst.auth,#syncst.err{color:#f0b24a;border-color:#7a5a20}
