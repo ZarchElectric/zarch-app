@@ -104,3 +104,4 @@ input[type=checkbox]{width:20px;height:20px;padding:0;accent-color:var(--teal);f
 .card .ck{float:left;font-size:24px;line-height:1;margin:0 10px 0 0;color:var(--teal)}
 .card.selected{border-color:var(--teal);background:#12262c}
 .btn:disabled{opacity:.4}
+.selbar select{flex:1;min-width:0}

@@ -11,7 +11,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const when = ts => new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const longDate = ts => new Date(ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 const todayISO = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const BUILD = '2026-12-18 i';
+const BUILD = '2026-12-18 j';
 const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors LLC', a1: '660 Cottonmouth Drive', a2: 'Osteen, FL 32764', phone: '(407) 505-8895', email: 'admin@zarchelectric.com' };
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
@@ -271,6 +271,7 @@ function decorate() {
   const bar = document.createElement('div'); bar.className = 'selbar';
   bar.innerHTML = sel.on ? `<button class="btn sm ghost" data-action="selall">${all ? 'Clear' : 'Select all'}</button><button class="btn sm danger" data-action="seldel"${n ? '' : ' disabled'}>Delete (${n})</button><button class="btn sm ghost" data-action="seldone">Done</button>` : '<button class="btn sm ghost" data-action="selon">Select</button>';
   cards[0].before(bar);
+  if (sel.on && k === 'cost' && n) { const b2 = document.createElement('div'); b2.className = 'selbar'; b2.innerHTML = `<select id="bulkjob">${jobOptions('')}</select><button class="btn sm" data-action="selassign">Assign ${n} to job</button>`; bar.after(b2); }
   cards.forEach(c => { c.dataset.sel = k; if (sel.on) { const on = sel.ids.has(c.dataset.id); c.classList.toggle('selected', on); c.insertAdjacentHTML('afterbegin', `<span class="ck">${on ? '&#9745;' : '&#9744;'}</span>`); } });
 }
 function deleteSelected() {
@@ -682,11 +683,30 @@ function makeJob(customerId, name, estimateId) {
   log('job', `Created ${j.number} for ${custName(customerId)}${name ? ' - ' + name : ''}`);
   persist(); return j;
 }
+let cv = { sub: 'jobs', id: null };
+const cvSeg = () => `<div class="seg"><button data-action="cvsub" data-s="jobs" class="${cv.sub === 'jobs' ? 'on' : ''}">Jobs</button><button data-action="cvsub" data-s="custs" class="${cv.sub === 'custs' ? 'on' : ''}">Customers</button></div>`;
+const custStats = id => { const js = db.jobs.filter(j => j.customerId === id), ids = new Set(js.map(j => j.id)); const inv$ = r2(db.invoices.filter(i => ids.has(i.jobId)).reduce((s, i) => s + invTotal(i), 0)), cost = r2(db.costs.filter(c => c.status !== 'review' && ids.has(c.jobId)).reduce((s, c) => s + num(c.amount), 0)); return { jobs: js, inv$, cost, profit: r2(inv$ - cost) }; };
+function renderCustomers() {
+  const list = [...db.customers].sort((a, b) => a.name.localeCompare(b.name));
+  view.innerHTML = `<h2>Jobs</h2>${cvSeg()}` + (list.length ? list.map(c => { const t = custStats(c.id);
+    return `<div class="card" data-action="cvopen" data-id="${esc(c.id)}"><div class="row between"><div><b>${esc(c.name)}</b></div><div class="big ${t.profit < 0 ? 'neg' : 'posv'}">${money(t.profit)}</div></div><div class="mute">${esc(c.phone || c.email || c.address || '')}</div>
+      <div class="grid2 sm"><div>Jobs<br><b>${t.jobs.length}</b></div><div>Invoiced<br><b>${money(t.inv$)}</b></div><div>Costs<br><b>${money(t.cost)}</b></div><div>Profit<br><b>${money(t.profit)}</b></div></div></div>`; }).join('') : '<div class="card empty">No customers yet. Import them in Settings.</div>');
+}
+function renderCustomerDetail() {
+  const c = custOf(cv.id); if (!c.id) { cv.id = null; return renderCustomers(); }
+  const t = custStats(c.id), ids = new Set(t.jobs.map(j => j.id)), costs = db.costs.filter(x => ids.has(x.jobId)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  view.innerHTML = `<div class="row between"><h2>${esc(c.name)}</h2><button class="btn sm ghost" data-action="cvback">Back</button></div>
+    <div class="card">${[c.address, c.phone, c.email].filter(Boolean).map(esc).join('<br>') || '<span class="mute">No contact details yet.</span>'}</div>
+    <div class="card totals"><div class="t"><span>Invoiced</span><span>${money(t.inv$)}</span></div><div class="t"><span>Costs</span><span>${money(t.cost)}</span></div><div class="t final"><span>Profit</span><span class="${t.profit < 0 ? 'neg' : 'posv'}">${money(t.profit)}</span></div></div>
+    <h3>Jobs</h3>` + (t.jobs.length ? t.jobs.map(j => `<div class="card" data-action="openjob" data-id="${esc(j.id)}"><div class="row between"><div><b>${esc(j.number)}</b> <span class="pill">${esc(j.status)}</span></div><div class="big">${money(jobBilled(j.id))}</div></div><div>${esc(j.name)}</div><div class="mute">Costs ${money(jobCosts(j.id))}</div></div>`).join('') : '<div class="card empty">No jobs yet.</div>') +
+    `<h3>Costs on these jobs</h3>` + (costs.length ? costs.slice(0, 50).map(x => `<div class="card"><div class="row between"><b>${esc(x.vendor || 'Vendor')}</b><div class="big">${money(x.amount)}</div></div><div class="mute">${esc(x.date || '')} &middot; ${esc(jobOf(x.jobId).number || '')}</div></div>`).join('') : '<div class="card empty">No costs yet.</div>');
+}
 function renderJobs() {
   if (jb.mode === 'detail') return renderJobDetail();
   if (jb.mode === 'new') return renderJobNew();
+  if (cv.sub === 'custs') return cv.id ? renderCustomerDetail() : renderCustomers();
   const list = [...db.jobs].sort((a, b) => b.updated - a.updated);
-  view.innerHTML = `<h2>Jobs</h2><div class="btns nomt"><button class="btn" data-action="jobnew">+ New job</button></div>` +
+  view.innerHTML = `<h2>Jobs</h2>${cvSeg()}<div class="btns nomt"><button class="btn" data-action="jobnew">+ New job</button></div>` +
     (list.length ? list.map(j => `<div class="card" data-action="openjob" data-id="${esc(j.id)}"><div class="row between"><div><b>${esc(j.number)}</b> <span class="pill">${esc(j.status)}</span></div><div class="big">${money(jobContract(j))}</div></div><div>${esc(custName(j.customerId))}${j.name ? ' &middot; ' + esc(j.name) : ''}</div><div class="mute">Billed ${money(jobBilled(j.id))}</div></div>`).join('')
       : '<div class="card empty">No jobs yet. Open an estimate and tap "Save &amp; create job", or add one here.</div>');
 }
@@ -941,6 +961,12 @@ document.addEventListener('click', ev => {
       log('invoice', `Invoice ${i.number} marked ${i.status.toLowerCase()} - ${money(invTotal(i))}`); persist(); return render(); }
     case 'invdelete': { const i = db.invoices.find(x => x.id === inv.id); if (!i || !confirm('Delete this invoice?')) return; db.invoices = db.invoices.filter(x => x !== i); log('invoice', `Deleted invoice ${i.number}`); persist(); inv = { mode: 'list', id: null, draft: null }; toast('Deleted'); return render(); }
     case 'invemail': return emailInvoice(db.invoices.find(x => x.id === inv.id));
+    case 'cvsub': cv = { sub: el.dataset.s, id: null }; return render();
+    case 'cvopen': cv.id = el.dataset.id; window.scrollTo(0, 0); return render();
+    case 'cvback': cv.id = null; return render();
+    case 'selassign': { const jid = $('#bulkjob').value, ids = [...sel.ids]; if (!ids.length) return;
+      ids.forEach(id => { const c = db.costs.find(x => x.id === id); if (c) { c.jobId = jid; c.overhead = !jid; c.status = 'ok'; } });
+      log('receipt', `Assigned ${ids.length} receipts to ${jid ? jobOf(jid).number : 'overhead'}`); persist(); sel = { on: false, kind: 'cost', ids: new Set() }; toast(`Assigned ${ids.length}`); return render(); }
     case 'selon': sel.on = true; sel.ids = new Set(); return render();
     case 'seldone': sel.on = false; sel.ids = new Set(); return render();
     case 'selall': { const ids = [...view.querySelectorAll('.card[data-sel]')].map(c => c.dataset.id); sel.ids = ids.every(i => sel.ids.has(i)) ? new Set() : new Set(ids); return render(); }
