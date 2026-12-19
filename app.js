@@ -11,7 +11,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const when = ts => new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const longDate = ts => new Date(ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 const todayISO = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const BUILD = '2026-12-18 v';
+const BUILD = '2026-12-19 w';
 const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors LLC', a1: '660 Cottonmouth Drive', a2: 'Osteen, FL 32764', phone: '(407) 505-8895', email: 'admin@zarchelectric.com' };
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
@@ -1333,9 +1333,10 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
     return pts;
   }
   function burst(x, y) {
-    const now = performance.now(), cnt = 5 + Math.floor(Math.random() * 3);
-    for (let b = 0; b < cnt; b++) { const ang = Math.random() * 6.283, len = 26 + Math.random() * 38; zs.push({ t: now, life: 260 + Math.random() * 140, pts: bolt(x, y, ang, len) });
-      if (Math.random() < 0.5) { const p = zs[zs.length - 1].pts[3]; zs.push({ t: now, life: 220, pts: bolt(p[0], p[1], ang + (Math.random() - 0.5) * 1.6, len * 0.5) }); } }
+    const now = performance.now(), cnt = 3 + Math.floor(Math.random() * 3);
+    for (let b = 0; b < cnt; b++) { const ang = Math.random() * 6.283, len = (26 + Math.random() * 38) * 0.85; zs.push({ t: now, life: 260 + Math.random() * 140, pts: bolt(x, y, ang, len) });
+      const main = zs[zs.length - 1];
+      [2, 4, 5].slice(0, Math.random() < 0.5 ? 2 : 3).forEach(ix => { const p = main.pts[ix]; zs.push({ t: now, life: 200 + Math.random() * 60, pts: bolt(p[0], p[1], ang + (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.9), len * (0.45 + Math.random() * 0.2)) }); }); }
     zs.push({ t: now, life: 160, ring: [x, y] });
     if (!raf) raf = requestAnimationFrame(frame);
   }
