@@ -11,7 +11,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const when = ts => new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const longDate = ts => new Date(ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 const todayISO = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const BUILD = '2026-12-18 k';
+const BUILD = '2026-12-18 l';
 const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors LLC', a1: '660 Cottonmouth Drive', a2: 'Osteen, FL 32764', phone: '(407) 505-8895', email: 'admin@zarchelectric.com' };
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
@@ -820,7 +820,7 @@ function renderInvoices() {
   if (inv.mode === 'view') return renderInvoiceView();
   if (inv.mode === 'new') return renderInvoiceNew();
   const list = [...db.invoices].sort((a, b) => b.created - a.created);
-  view.innerHTML = `<h2>Invoices</h2><div class="btns nomt"><button class="btn" data-action="invnew">+ New invoice</button></div>` +
+  view.innerHTML = `<h2>Invoices</h2><div class="btns nomt"><button class="btn" data-action="invnew">+ New invoice</button><button class="btn ghost" data-action="import-inv">Import invoices (CSV)</button></div><input type="file" id="invfile" accept=".csv,text/csv" hidden>` +
     (list.length ? list.map(i => `<div class="card" data-action="invopen" data-id="${esc(i.id)}"><div class="row between"><div><b>#${esc(i.number)}</b> <span class="pill">${esc(i.status)}</span></div><div class="big">${money(invTotal(i))}</div></div><div>${esc(custName(i.customerId))} &middot; ${esc(jobOf(i.jobId).number || '')}</div><div class="mute">${esc(longDate(i.created))}</div></div>`).join('')
       : '<div class="card empty">No invoices yet.</div>');
 }
