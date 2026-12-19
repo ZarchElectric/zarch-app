@@ -11,7 +11,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const when = ts => new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const longDate = ts => new Date(ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 const todayISO = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const BUILD = '2026-12-18 u';
+const BUILD = '2026-12-18 v';
 const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors LLC', a1: '660 Cottonmouth Drive', a2: 'Osteen, FL 32764', phone: '(407) 505-8895', email: 'admin@zarchelectric.com' };
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
@@ -593,7 +593,7 @@ function overallPLHTML() {
   return `<div class="card totals"><div class="mute">${now.toLocaleString('en-US', { month: 'long', year: 'numeric' })}</div>
     <div class="t pl"><span>Profit this month</span><span class="${cls(mInv - mCost)}">${money(mInv - mCost)}</span></div>
     <div class="t pl"><span>Profit last month</span><span class="${cls(lInv - lCost)}">${money(lInv - lCost)}</span></div>
-    <div class="t pl"><span>Profit since 4/1</span><span class="${cls(sInv - sCost)}">${money(sInv - sCost)}</span></div>
+    <div class="t pl"><span>Profit since inception</span><span class="${cls(sInv - sCost)}">${money(sInv - sCost)}</span></div>
     <div class="mute mt">This month</div>${row('Invoiced', money(mInv))}${row('Costs', money(mCost))}
     <div class="mute mt">Year to date</div>${row('Invoiced', money(yInv))}${row('Costs', money(yCost))}${row('Profit', `<span class="${cls(yInv - yCost)}">${money(yInv - yCost)}</span>`, 'final')}</div>
     ${pend.length ? `<div class="card warn">${pend.length} cost${pend.length > 1 ? 's' : ''} (${money(sum(pend.map(c => num(c.amount))))}) still need review and are not counted. Open Accounts.</div>` : ''}`;
