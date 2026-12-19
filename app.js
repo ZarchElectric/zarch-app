@@ -974,17 +974,17 @@ function splash() {
   const done = () => { sp.classList.add('hide'); setTimeout(() => sp.remove(), 600); };
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setTimeout(done, 900);
   const ctx = cv.getContext('2d'); let W = 0, H = 0;
-  const size = () => { const dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
+  const size = () => { const dpr = Math.min(devicePixelRatio || 1, 1.5); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
   size(); addEventListener('resize', size);
   const TOTAL = 2600, GROW0 = 700, GROW1 = 2000;
   const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = v => v * v * (3 - 2 * v);
   const jag = (p, q) => {                                   // midpoint displacement: a natural jagged bolt
     let pts = [p, q];
-    for (let k = 0; k < 8; k++) {
+    for (let k = 0; k < 7; k++) {
       const n = [pts[0]];
       for (let i = 0; i < pts.length - 1; i++) {
         const a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy);
-        if (l < 6) { n.push(b); continue; }
+        if (l < 9) { n.push(b); continue; }
         const o = (Math.random() - .5) * l * .5;
         n.push([(a[0] + b[0]) / 2 - dy / l * o, (a[1] + b[1]) / 2 + dx / l * o], b);
       }
@@ -993,21 +993,20 @@ function splash() {
     return pts;
   };
   const bolts = (p, q, w, depth, out) => {                  // a bolt plus thin forks that peel off it
-    const pts = jag(p, q); out.push({ pts, w });
-    if (depth > 2) return;
+    const pts = jag(p, q), path = new Path2D(); pts.forEach((c, i) => i ? path.lineTo(c[0], c[1]) : path.moveTo(c[0], c[1])); out.push({ path, w, d: depth });
+    if (depth > 1) return;
     const len = Math.hypot(q[0] - p[0], q[1] - p[1]), ang = Math.atan2(q[1] - p[1], q[0] - p[0]);
     for (let i = Math.floor(pts.length * .15); i < pts.length * .85; i += Math.max(6, Math.floor(pts.length / rnd(4, 7)))) {
-      if (Math.random() > (depth ? .35 : .6)) continue;
+      if (Math.random() > (depth ? .3 : .55)) continue;
       const a2 = ang + (Math.random() < .5 ? -1 : 1) * rnd(.3, .8), l2 = len * rnd(.14, .3) * (1 - i / pts.length * .6), s0 = pts[i];
       bolts(s0, [s0[0] + Math.cos(a2) * l2, s0[1] + Math.sin(a2) * l2], w * .55, depth + 1, out);
     }
   };
-  const stroke = (pts, w, a) => {
-    ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+  const stroke = (path, w, a, d) => {
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    ctx.strokeStyle = `rgba(30,110,255,${.18 * a})`; ctx.lineWidth = w * 7; ctx.stroke();
-    ctx.strokeStyle = `rgba(90,175,255,${.55 * a})`; ctx.lineWidth = w * 3; ctx.stroke();
-    ctx.strokeStyle = `rgba(215,240,255,${a})`; ctx.lineWidth = w; ctx.stroke();
+    if (d < 2) { ctx.strokeStyle = `rgba(40,120,255,${.2 * a})`; ctx.lineWidth = w * 6; ctx.stroke(path); }
+    ctx.strokeStyle = `rgba(110,190,255,${.6 * a})`; ctx.lineWidth = w * 2.6; ctx.stroke(path);
+    ctx.strokeStyle = `rgba(225,243,255,${a})`; ctx.lineWidth = w; ctx.stroke(path);
   };
   const dirs = [-12, 192, -44, 224, 30].map(d => d * Math.PI / 180);       // five main bolts, wide to the sides
   const reach = (m, ang) => { const c = Math.cos(ang), s2 = Math.sin(ang), tx = c > 0 ? (W - m[0]) / c : c < 0 ? -m[0] / c : 1e9, ty = s2 > 0 ? (H - m[1]) / s2 : s2 < 0 ? -m[1] / s2 : 1e9; return Math.min(tx, ty, W * .75); };
@@ -1015,6 +1014,7 @@ function splash() {
   const go = () => {
     t0 = performance.now();
     (function frame(now) {
+     try {
       const t = now - t0;
       if (t > TOTAL) { ctx.clearRect(0, 0, W, H); return done(); }
       const r = img.getBoundingClientRect(), a = [r.left + .468 * r.width, r.top + .378 * r.height], b = [r.left + .524 * r.width, r.top + .336 * r.height], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -1033,9 +1033,10 @@ function splash() {
       glow.addColorStop(0, `rgba(235,248,255,${(.55 + .3 * g) * fade})`); glow.addColorStop(.25, `rgba(110,185,255,${.35 * fade})`); glow.addColorStop(1, 'rgba(30,100,255,0)');
       ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
       const fl = (.78 + Math.random() * .22) * fade;
-      shapes.forEach(sh => stroke(sh.pts, sh.w * (sh.kind === 'gap' ? .9 : 1) * (r.width / 280), fl * (sh.kind === 'gap' && g > .5 ? 1 - (g - .5) : 1)));
+      shapes.forEach(sh => stroke(sh.path, sh.w * (sh.kind === 'gap' ? .9 : 1) * (r.width / 280), fl * (sh.kind === 'gap' && g > .5 ? 1 - (g - .5) : 1), sh.d));
       ctx.globalCompositeOperation = 'source-over';
       requestAnimationFrame(frame);
+     } catch (e) { done(); }
     })(performance.now());
   };
   if (img.complete) go(); else { img.addEventListener('load', go); setTimeout(done, 4000); }
