@@ -15,8 +15,8 @@ const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors L
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
 /* ---------- storage (swap this adapter for Google Drive in a later stage) ---------- */
-const blank = () => ({ v: 1, customers: [], estimates: [], catalog: [], jobs: [], invoices: [], activity: [], settings: { matTax: '7' }, deleted: [], settingsU: 0, seq: { est: 1004, job: 1000, inv: 1015 } });
-const migrate = d => { d.deleted = d.deleted || []; d.settingsU = d.settingsU || 0; d.customers = d.customers || []; d.estimates = d.estimates || []; d.activity = d.activity || []; d.settings = d.settings || {}; if (d.settings.matTax == null) d.settings.matTax = '7'; d.catalog = d.catalog || []; d.jobs = d.jobs || []; d.invoices = d.invoices || []; d.seq = d.seq || {}; d.seq.est = Math.max(d.seq.est || 0, 1004); d.seq.job = Math.max(d.seq.job || 0, 1000); d.seq.inv = Math.max(d.seq.inv || 0, 1015); return d; };
+const blank = () => ({ v: 1, customers: [], estimates: [], catalog: [], jobs: [], invoices: [], activity: [], settings: { matTax: '7' }, deleted: [], settingsU: 0, pos: [], costs: [], mailSeen: [], seq: { est: 1004, job: 1000, inv: 1015, po: 380 } });
+const migrate = d => { d.pos = d.pos || []; d.costs = d.costs || []; d.mailSeen = d.mailSeen || []; d.deleted = d.deleted || []; d.settingsU = d.settingsU || 0; d.customers = d.customers || []; d.estimates = d.estimates || []; d.activity = d.activity || []; d.settings = d.settings || {}; if (d.settings.matTax == null) d.settings.matTax = '7'; d.catalog = d.catalog || []; d.jobs = d.jobs || []; d.invoices = d.invoices || []; d.seq = d.seq || {}; d.seq.est = Math.max(d.seq.est || 0, 1004); d.seq.job = Math.max(d.seq.job || 0, 1000); d.seq.inv = Math.max(d.seq.inv || 0, 1015); d.seq.po = Math.max(d.seq.po || 0, 380); return d; };
 const Store = {
   load() {
     try {
@@ -32,7 +32,8 @@ let user = (localStorage.getItem('zarch.user') || '').trim();
 
 /* ---------- shared sync through Google Drive (one JSON file, merged record by record) ---------- */
 const CLIENT_ID = '345504503250-qlmjkbledbp9urcsjiftkcq44gonlij6.apps.googleusercontent.com';
-const DRIVE_FILE = 'zarch-data.json', COLS = ['customers', 'estimates', 'catalog', 'jobs', 'invoices'];
+const GSCOPE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.readonly';
+const DRIVE_FILE = 'zarch-data.json', COLS = ['customers', 'estimates', 'catalog', 'jobs', 'invoices', 'pos', 'costs'];
 const hsh = x => { let h = 5381; for (let i = 0; i < x.length; i++) h = ((h << 5) + h + x.charCodeAt(i)) | 0; return h; };
 const noU = r => { const o = { ...r }; delete o._u; return o; };
 let snap = {}; try { snap = JSON.parse(localStorage.getItem('zarch.snap')) || {}; } catch {}
@@ -55,23 +56,24 @@ function merge(a, b) {                               // a = this phone, b = Driv
   });
   const am = new Map(); [...(a.activity || []), ...(b.activity || [])].forEach(x => am.set(x.id, x));
   out.activity = [...am.values()].sort((x, y) => x.ts - y.ts).slice(-500);
-  out.seq = {}; ['est', 'job', 'inv'].forEach(k => out.seq[k] = Math.max((a.seq || {})[k] || 0, (b.seq || {})[k] || 0));
+  out.seq = {}; ['est', 'job', 'inv', 'po'].forEach(k => out.seq[k] = Math.max((a.seq || {})[k] || 0, (b.seq || {})[k] || 0));
   if ((b.settingsU || 0) > (a.settingsU || 0)) { out.settings = b.settings; out.settingsU = b.settingsU; }
   out.deleted = [...dels.values()];
+  out.mailSeen = [...new Set([...(a.mailSeen || []), ...(b.mailSeen || [])])].slice(-600);
   return migrate(out);
 }
 let tok = null, tokExp = 0, tc = null, syncing = false, again = false, syncTimer = 0, dirtyView = false, syncState = 'off', lastSync = 0;
-try { const t = JSON.parse(localStorage.getItem('zarch.tok')); if (t && t.exp > Date.now()) { tok = t.v; tokExp = t.exp; } } catch {}
+try { const t = JSON.parse(localStorage.getItem('zarch.tok')); if (t && t.exp > Date.now() && t.sc === 2) { tok = t.v; tokExp = t.exp; } } catch {}
 const wantDrive = () => localStorage.getItem('zarch.drive') === '1';
 const loadGIS = () => window.google && google.accounts && google.accounts.oauth2 ? Promise.resolve() :
   new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = res; s.onerror = () => rej(new Error('gis')); document.head.appendChild(s); });
 function getToken() {
   return loadGIS().then(() => new Promise((res, rej) => {
     const to = setTimeout(() => rej(new Error('auth')), 20000);
-    tc = tc || google.accounts.oauth2.initTokenClient({ client_id: CLIENT_ID, scope: 'https://www.googleapis.com/auth/drive.file', hint: COMPANY.email, callback: () => {} });
-    tc.callback = r => { clearTimeout(to); if (r.error) return rej(new Error('auth')); tok = r.access_token; tokExp = Date.now() + (r.expires_in - 120) * 1000; localStorage.setItem('zarch.tok', JSON.stringify({ v: tok, exp: tokExp })); res(tok); };
+    tc = tc || google.accounts.oauth2.initTokenClient({ client_id: CLIENT_ID, scope: GSCOPE, hint: COMPANY.email, callback: () => {} });
+    tc.callback = r => { clearTimeout(to); if (r.error) return rej(new Error('auth')); tok = r.access_token; tokExp = Date.now() + (r.expires_in - 120) * 1000; localStorage.setItem('zarch.tok', JSON.stringify({ v: tok, exp: tokExp, sc: 2 })); try { if (google.accounts.oauth2.hasGrantedAllScopes(r, ...GSCOPE.split(' '))) localStorage.setItem('zarch.scope', '2'); } catch { } res(tok); };
     tc.error_callback = () => { clearTimeout(to); rej(new Error('auth')); };
-    tc.requestAccessToken({ prompt: '' });
+    tc.requestAccessToken({ prompt: localStorage.getItem('zarch.scope') === '2' ? '' : 'consent' });
   }));
 }
 async function gfetch(url, opt = {}) {
@@ -89,6 +91,83 @@ async function createFile(data) {
   return (await (await gfetch(`${GUP}?uploadType=multipart&fields=id`, { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body })).json()).id;
 }
 const putFile = (fid, data) => gfetch(`${GUP}/${fid}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: data });
+
+/* ---------- emailed receipts: subjects with JOB-#### or PO-#### are filed as costs to review ---------- */
+let mailMsg = '', mailBusy = false, photoDirty = false, lastPhoto = 0, photoBusy = false;
+async function gm(url) {
+  const r = await fetch(url, { headers: { Authorization: 'Bearer ' + tok } });
+  if (r.status === 401) { tok = null; localStorage.removeItem('zarch.tok'); throw new Error('auth'); }
+  if (!r.ok) { let m = ''; try { m = (await r.json()).error.message || ''; } catch { } const e = new Error('mail' + r.status); e.detail = m; throw e; }
+  return r.json();
+}
+const b64 = x => { const bin = atob(x.replace(/-/g, '+').replace(/_/g, '/')), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new TextDecoder().decode(u); };
+function mailText(p, out = { plain: '', html: '', files: [] }) {
+  if (p.filename) out.files.push(p.filename);
+  if (p.body && p.body.data) { if (p.mimeType === 'text/plain') out.plain += b64(p.body.data) + '\n'; else if (p.mimeType === 'text/html') out.html += b64(p.body.data) + '\n'; }
+  (p.parts || []).forEach(x => mailText(x, out)); return out;
+}
+function findAmount(t) {
+  const re = /(?:grand\s*total|amount\s*(?:due|paid)|order\s*total|total\s*(?:due|paid|amount)?)[^\d]{0,30}?\$?\s*([\d,]+\.\d{2})/gi; let m, best = 0;
+  while ((m = re.exec(t))) { const v = parseFloat(m[1].replace(/,/g, '')); if (v > best) best = v; }
+  return best ? best.toFixed(2) : '';
+}
+const isoOf = d => { const x = new Date(d); if (isNaN(x)) return todayISO(); const p = n => String(n).padStart(2, '0'); return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`; };
+async function checkMail(manual) {
+  if (mailBusy) return; if (!wantDrive() || !tok) { if (manual) toast('Connect Google Drive first'); return; }
+  mailBusy = true; mailMsg = 'Checking email...'; refreshAcc();
+  try {
+    const list = await gm('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=50&q=' + encodeURIComponent('newer_than:30d (subject:JOB OR subject:PO)'));
+    let n = 0, seen = 0;
+    for (const m of (list.messages || [])) {
+      if (db.mailSeen.includes(m.id)) continue;
+      const msg = await gm(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${m.id}?format=full`);
+      db.mailSeen.push(m.id); seen++;
+      const hd = k => ((msg.payload.headers || []).find(h => h.name.toLowerCase() === k) || {}).value || '';
+      const subj = hd('subject'), mt = subj.match(/\b(JOB|PO)[-\s]?(\d{3,5})\b/i); if (!mt) continue;
+      const code = +mt[2], isJob = mt[1].toUpperCase() === 'JOB';
+      const job = isJob ? db.jobs.find(j => +j.number.replace(/\D/g, '') === code) : null, po = !isJob ? db.pos.find(p => +p.number.replace(/\D/g, '') === code) : null;
+      const tx = mailText(msg.payload), body = tx.plain || tx.html.replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ');
+      const amt = findAmount(subj + '\n' + body), from = hd('from'), vendor = (from.match(/^\s*"?([^"<]+?)"?\s*</) || [])[1] || (from.match(/@([\w.-]+)/) || [])[1] || from;
+      db.costs.push({ id: 'm' + m.id, date: isoOf(hd('date')), vendor: vendor.trim(), amount: amt, jobId: job ? job.id : (po ? po.jobId || '' : ''), poId: po ? po.id : '', note: 'Email: ' + subj.slice(0, 120) + (tx.files.length ? ' (attached: ' + tx.files.slice(0, 3).join(', ') + ')' : '') + (!job && !po ? ' - number not found, pick the job' : ''), source: 'email', status: 'review', overhead: false });
+      log('receipt', `Emailed receipt filed from ${vendor.trim()}${amt ? ' - ' + money(amt) : ''} (${mt[1].toUpperCase()}-${mt[2]}), needs review`); n++;
+    }
+    db.mailSeen = db.mailSeen.slice(-600);
+    localStorage.setItem('zarch.mailchk', String(Date.now()));
+    if (seen) persist();
+    mailMsg = `Email checked ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. ${n ? n + ' new receipt' + (n > 1 ? 's' : '') + ' to review.' : 'Nothing new.'}`;
+    if (manual) toast(n ? `${n} new receipt${n > 1 ? 's' : ''} to review` : 'No new receipts');
+  } catch (e) {
+    mailMsg = e.message === 'auth' ? 'Sign in again (tap the badge at the top).' : e.message === 'mail403' && /not been used|disabled|accessNotConfigured/i.test(e.detail || '') ? 'The Gmail API is not turned on in Google Cloud yet.' : (e.message === 'mail403' || e.message === 'mail401') ? 'Email access is not allowed yet. Tap "Allow email access".' : 'Could not check email right now.';
+  }
+  mailBusy = false; refreshAcc();
+}
+
+/* ---------- job photos shared through Drive ---------- */
+async function syncPhotos() {
+  if (photoBusy || !tok) return; photoBusy = true; photoDirty = false;
+  try {
+    const q = encodeURIComponent("name contains 'zphoto-' and trashed=false");
+    const remote = (await (await gfetch(`${GAPI}?q=${q}&pageSize=1000&fields=files(id,name,description)`)).json()).files || [];
+    const rm = new Map(remote.map(f => [f.name.replace(/^zphoto-|\.jpg$/g, ''), f]));
+    const dead = new Set(db.deleted.map(x => x.id)), local = await PH.all(), lm = new Set(local.map(p => p.id));
+    let got = 0;
+    for (const p of local) {
+      if (dead.has(p.id)) { await PH.del(p.id); const f = rm.get(p.id); if (f) await gfetch(`${GAPI}/${f.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{"trashed":true}' }); continue; }
+      if (rm.has(p.id)) continue;
+      const b = 'zp' + Date.now(), head = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: `zphoto-${p.id}.jpg`, mimeType: 'image/jpeg', description: JSON.stringify({ j: p.jobId, n: p.note || '', u: p.user || '', t: p.ts }) })}\r\n--${b}\r\nContent-Type: image/jpeg\r\n\r\n`;
+      await gfetch(`${GUP}?uploadType=multipart&fields=id`, { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: new Blob([head, p.blob, `\r\n--${b}--`]) });
+    }
+    for (const [id, f] of rm) {
+      if (lm.has(id) || dead.has(id)) continue;
+      let meta = {}; try { meta = JSON.parse(f.description || '{}'); } catch { }
+      const blob = await (await gfetch(`${GAPI}/${f.id}?alt=media`)).blob();
+      await PH.put({ id, jobId: meta.j || '', blob, note: meta.n || '', user: meta.u || '', ts: meta.t || Date.now() }); got++;
+    }
+    lastPhoto = Date.now();
+    if (got && tab === 'jobs' && jb.mode === 'detail') loadGallery(jb.id);
+  } catch { }
+  photoBusy = false;
+}
 const editing = () => !!(est.draft || inv.draft || jb.draft || cat.draft) || /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
 function setSync(st) { syncState = st; const el = $('#syncst'); if (!el) return; el.className = 'sync ' + st; el.textContent = syncLabel(); const s2 = $('#syncline'); if (s2) s2.textContent = syncLabel(true); }
 function syncLabel(long) {
@@ -119,6 +198,8 @@ async function sync() {
       }
     }
     lastSync = Date.now(); setSync('ok');
+    if (Date.now() - (+localStorage.getItem('zarch.mailchk') || 0) > 6 * 36e5) checkMail();
+    if (photoDirty || Date.now() - lastPhoto > 90000) syncPhotos();
   } catch (e) { setSync(e.message === 'auth' || e.message === 'gis' ? 'auth' : 'err'); }
   finally { syncing = false; if (again) { again = false; setTimeout(sync, 400); } }
 }
@@ -169,8 +250,7 @@ function render() {
   $('#whoami').textContent = user;
   if (!user) return renderWho();
   ({ summary: renderSummary, estimates: renderEstimates, jobs: renderJobs,
-     invoices: renderInvoices, pl: () => soon('Profit & Loss', 'Per job and overall', 4),
-     accounting: () => soon('Accounting', 'POs, receipts and email receipts', 4) }[tab])();
+     invoices: renderInvoices, pl: renderPL, accounting: renderAccounting, settings: renderSettings }[tab])();
 }
 function soon(title, what, stage) {
   view.innerHTML = `<h2>${esc(title)}</h2><div class="card soon"><div class="big">Coming in stage ${stage}</div><div class="mute">${esc(what)}</div></div>`;
@@ -181,15 +261,8 @@ function renderWho() {
     <div class="btns"><button class="btn" data-action="setuser">Continue</button></div></div>`;
 }
 
-/* ---------- Summary ---------- */
-function renderSummary() {
-  const rows = db.activity.slice(-25).reverse();
-  view.innerHTML = `
-    <h2>Last 25 activities</h2>
-    <div class="card">${rows.length ? rows.map(a => `<div class="act"><span class="dot"></span><div><div>${esc(a.text)}</div><div class="mute">${esc(a.user)} &middot; ${esc(when(a.ts))}</div></div></div>`).join('')
-      : '<div class="empty">Nothing yet. Create your first estimate.</div>'}</div>
-    <div class="btns"><button class="btn" data-action="newest">+ New estimate</button></div>
-    <h3>Settings</h3>
+function renderSettings() {
+  view.innerHTML = `<h2>Settings</h2>
     <div class="card">
       <label>Your name</label>
       <div class="row"><input id="who" value="${esc(user)}" maxlength="40"><button class="btn sm ghost" data-action="setuser">Save</button></div>
@@ -198,14 +271,137 @@ function renderSummary() {
       <label>Shared sync (Google Drive)</label>
       <p class="mute" id="syncline">${esc(syncLabel(true))}</p>
       <div class="btns"><button class="btn" data-action="drive">${wantDrive() ? 'Sync now' : 'Connect Google Drive'}</button></div>
-      <p class="mute">Everyone signed in sees the same estimates, jobs, invoices, catalog and activity, refreshed about every 25 seconds. Job photos stay on the phone that took them for now. Keep using Backup now and then.</p>
+      <p class="mute">Everyone signed in sees the same estimates, jobs, invoices, catalog and activity, refreshed about every 25 seconds. Job photos are shared too. Receipts emailed to admin@ with a job or PO number in the subject are checked every 6 hours and filed under Accounting for review. Keep using Backup now and then.</p>
       <div class="btns"><button class="btn ghost" data-action="import-cust">Import customers (CSV)</button></div>
       <div class="btns"><button class="btn ghost" data-action="import-cat">Import price catalog (CSV)</button></div>
+      <div class="btns"><button class="btn ghost" data-action="import-job">Import jobs (CSV)</button></div>
       <div class="btns"><button class="btn ghost" data-action="backup">Download backup</button><button class="btn ghost" data-action="restore">Restore backup</button></div>
       <input type="file" id="csvfile" accept=".csv,text/csv" hidden>
       <input type="file" id="catfile" accept=".csv,text/csv" hidden>
+      <input type="file" id="jobfile" accept=".csv,text/csv" hidden>
       <input type="file" id="bakfile" accept=".json,application/json" hidden>
+
     </div>`;
+}
+
+
+/* ---------- Accounting: costs (receipts) and purchase orders ---------- */
+let ac = { sub: 'costs', mode: 'list', draft: null };
+const poOf = id => db.pos.find(p => p.id === id) || {};
+const poSpent = id => r2(db.costs.filter(c => c.poId === id).reduce((s, c) => s + num(c.amount), 0));
+const jobLabel = id => { const j = jobOf(id); return j.number ? `${j.number} ${custName(j.customerId)}${j.name ? ' - ' + j.name : ''}` : 'No job (overhead)'; };
+const jobOptions = sel => '<option value="">No job (overhead)</option>' + [...db.jobs].sort((a, b) => b.updated - a.updated).map(j => `<option value="${esc(j.id)}"${j.id === sel ? ' selected' : ''}>${esc(jobLabel(j.id))}</option>`).join('');
+const poOptions = sel => '<option value="">No PO</option>' + db.pos.map(p => `<option value="${esc(p.id)}"${p.id === sel ? ' selected' : ''}>${esc(p.number + ' ' + p.vendor)}</option>`).join('');
+const refreshAcc = () => { if (tab === 'accounting' && ac.mode === 'list') render(); };
+function renderAccounting() {
+  if (ac.mode === 'cost') return renderCostForm();
+  if (ac.mode === 'po') return renderPOForm();
+  const costs = [...db.costs].sort((a, b) => (a.status === 'review' ? 0 : 1) - (b.status === 'review' ? 0 : 1) || (b.date || '').localeCompare(a.date || ''));
+  const review = db.costs.filter(c => c.status === 'review');
+  const sub = `<div class="seg"><button data-action="acsub" data-s="costs" class="${ac.sub === 'costs' ? 'on' : ''}">Receipts &amp; costs</button><button data-action="acsub" data-s="pos" class="${ac.sub === 'pos' ? 'on' : ''}">Purchase orders</button></div>`;
+  if (ac.sub === 'pos') {
+    const list = [...db.pos].sort((a, b) => b.created - a.created);
+    view.innerHTML = `<h2>Accounting</h2>${sub}<div class="btns nomt"><button class="btn" data-action="acpo-new">+ New PO</button></div>` +
+      (list.length ? list.map(p => `<div class="card" data-action="acpo-open" data-id="${esc(p.id)}"><div class="row between"><div><b>${esc(p.number)}</b> <span class="pill">${esc(p.status)}</span></div><div class="big">${money(p.amount)}</div></div><div>${esc(p.vendor)}${p.desc ? ' &middot; ' + esc(p.desc) : ''}</div><div class="mute">${esc(jobLabel(p.jobId))} &middot; receipts ${money(poSpent(p.id))}</div></div>`).join('') : '<div class="card empty">No purchase orders yet.</div>');
+    return;
+  }
+  view.innerHTML = `<h2>Accounting</h2>${sub}
+    <div class="card"><div class="mute" id="mailmsg">${esc(mailMsg || (localStorage.getItem('zarch.mailchk') ? 'Email is checked every 6 hours while the app is used.' : 'Email has not been checked yet.'))}</div>
+      <div class="btns"><button class="btn sm" data-action="checkmail">Check email now</button><button class="btn sm ghost" data-action="mailallow">Allow email access</button></div></div>
+    <div class="btns nomt"><button class="btn" data-action="accost-new">+ Receipt</button><button class="btn ghost" data-action="import-bank">Import bank CSV</button></div>
+    <input type="file" id="bankfile" accept=".csv,text/csv" hidden>
+    ${review.length ? `<div class="card warn"><b>${review.length} to review.</b> Open each one, pick the job, check the amount and Save.</div>` : ''}` +
+    (costs.length ? costs.slice(0, 120).map(c => `<div class="card" data-action="accost-open" data-id="${esc(c.id)}"><div class="row between"><div><b>${esc(c.vendor || 'Unknown vendor')}</b> ${c.status === 'review' ? '<span class="pill warnp">Review</span>' : ''} <span class="pill">${esc(c.source === 'email' ? 'Email' : c.source === 'bank' ? 'Bank' : 'Entered')}</span></div><div class="big">${c.amount ? money(c.amount) : '$?'}</div></div><div>${esc(c.overhead ? 'Overhead' : jobLabel(c.jobId))}${c.poId ? ' &middot; ' + esc(poOf(c.poId).number || '') : ''}</div><div class="mute">${esc(c.date || '')}${c.note ? ' &middot; ' + esc(c.note.slice(0, 80)) : ''}</div></div>`).join('') : '<div class="card empty">No receipts yet. Add one, import your bank file, or email a receipt with the job or PO number in the subject.</div>');
+}
+function renderCostForm() {
+  const d = ac.draft;
+  view.innerHTML = `<div class="row between"><h2>${d.id ? 'Receipt' : 'New receipt'}</h2><button class="btn sm ghost" data-action="acback">Back</button></div>
+    <div class="card">${d.status === 'review' ? '<p class="mute">Please check this one, then Save to confirm it.</p>' : ''}
+      <label>Date</label><input type="date" data-a="date" value="${esc(d.date)}">
+      <label>Vendor</label><input data-a="vendor" value="${esc(d.vendor)}" maxlength="80">
+      <label>Amount</label><input data-a="amount" inputmode="decimal" value="${esc(d.amount)}" placeholder="0.00">
+      <label>Job</label><select data-a="jobId">${jobOptions(d.jobId)}</select>
+      <label>Purchase order (optional)</label><select data-a="poId">${poOptions(d.poId)}</select>
+      <label class="chk"><input type="checkbox" data-a="overhead"${d.overhead ? ' checked' : ''}> Overhead / not a job cost (fuel, software, meals...)</label>
+      <label>Note</label><textarea data-a="note" rows="2" maxlength="300">${esc(d.note)}</textarea></div>
+    <div class="btns"><button class="btn" data-action="costsave">Save</button>${d.id ? '<button class="btn danger" data-action="costdel">Delete</button>' : ''}</div>`;
+}
+function renderPOForm() {
+  const d = ac.draft;
+  view.innerHTML = `<div class="row between"><h2>${d.id ? esc(d.number) : 'New purchase order'}</h2><button class="btn sm ghost" data-action="acback">Back</button></div>
+    <div class="card"><label>Vendor</label><input data-a="vendor" value="${esc(d.vendor)}" maxlength="80">
+      <label>Job</label><select data-a="jobId">${jobOptions(d.jobId)}</select>
+      <label>What is being ordered</label><textarea data-a="desc" rows="2" maxlength="300">${esc(d.desc)}</textarea>
+      <label>PO amount</label><input data-a="amount" inputmode="decimal" value="${esc(d.amount)}" placeholder="0.00">
+      <label>Status</label><select data-a="status">${['Open', 'Received', 'Closed'].map(x => `<option${d.status === x ? ' selected' : ''}>${x}</option>`).join('')}</select>
+      ${d.id ? `<p class="mute">Receipts so far: ${money(poSpent(d.id))}. Email receipts with ${esc(d.number)} in the subject.</p>` : ''}</div>
+    <div class="btns"><button class="btn" data-action="posave">Save</button>${d.id ? '<button class="btn danger" data-action="podel">Delete</button>' : ''}</div>`;
+}
+function saveCost() {
+  const d = ac.draft, amt = num(d.amount); if (amt <= 0) return toast('Enter the amount');
+  const po = poOf(d.poId); if (d.poId && !d.jobId && po.jobId) d.jobId = po.jobId;
+  const rec = { date: d.date || todayISO(), vendor: (d.vendor || '').trim(), amount: String(r2(amt)), jobId: d.overhead ? '' : (d.jobId || ''), poId: d.poId || '', overhead: !!d.overhead, note: (d.note || '').trim(), status: 'ok' };
+  if (d.id) Object.assign(db.costs.find(c => c.id === d.id), rec); else db.costs.push({ id: uid(), source: 'manual', ...rec });
+  log('receipt', `${d.id ? 'Confirmed' : 'Added'} receipt ${money(amt)} from ${rec.vendor || 'vendor'}${rec.jobId ? ' for ' + jobOf(rec.jobId).number : ''}`);
+  persist(); ac = { sub: 'costs', mode: 'list', draft: null }; toast('Saved'); render();
+}
+function importBank(text) {
+  const rows = parseCSV(text.replace(/^\uFEFF/, '')); if (rows.length < 2) return toast('That file has no rows');
+  const h = rows[0].map(x => x.trim().toLowerCase()), ix = f => h.findIndex(x => x.includes(f));
+  const iD = ix('date'), iT = ix('description'), iS = ix('spent'); if (iD < 0 || iS < 0) return toast('Bank CSV needs Date and Spent columns');
+  let added = 0, skipped = 0;
+  rows.slice(1).forEach(r => {
+    const amt = num((r[iS] || '').replace(/[$,]/g, '')); if (amt <= 0) return;
+    const m = (r[iD] || '').match(/(\d+)\/(\d+)\/(\d+)/); if (!m) return;
+    const date = `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`, desc = (iT >= 0 ? (r[iT] || '') : '').trim(), key = `${date}|${desc}|${amt}`;
+    if (db.costs.some(c => c.bankKey === key)) return skipped++;
+    db.costs.push({ id: uid(), date, vendor: desc.slice(0, 60), amount: String(r2(amt)), jobId: '', poId: '', overhead: false, note: 'Bank', source: 'bank', status: 'review', bankKey: key }); added++;
+  });
+  if (added) log('receipt', `Imported ${added} bank transactions to review`);
+  persist(); toast(`Imported ${added} to review${skipped ? `, ${skipped} already there` : ''}`); ac.sub = 'costs'; render();
+}
+function importJobs(text) {
+  const rows = parseCSV(text.replace(/^\uFEFF/, '')); if (rows.length < 2) return toast('That file has no rows');
+  const h = rows[0].map(x => x.trim().toLowerCase()), iC = h.indexOf('customer'), iN = h.indexOf('name'); if (iC < 0 || iN < 0) return toast('Jobs CSV needs customer and name columns');
+  let added = 0, miss = 0;
+  rows.slice(1).forEach(r => {
+    const cn = (r[iC] || '').trim(), nm = (r[iN] || '').trim(); if (!cn || !nm) return;
+    const c = db.customers.find(x => x.name.toLowerCase() === cn.toLowerCase()); if (!c) return miss++;
+    if (db.jobs.some(j => j.customerId === c.id && j.name.toLowerCase() === nm.toLowerCase())) return;
+    const j = { id: uid(), number: 'JOB-' + (++db.seq.job), customerId: c.id, name: nm, estimateId: '', status: 'Active', created: Date.now(), updated: Date.now() }; db.jobs.push(j); added++;
+  });
+  if (added) log('job', `Imported ${added} jobs`);
+  persist(); toast(`Imported ${added} jobs${miss ? `, ${miss} customers not found` : ''}`); render();
+}
+
+/* ---------- Profit & Loss ---------- */
+const jobCosts = id => r2(db.costs.filter(c => c.status !== 'review' && c.jobId === id).reduce((s, c) => s + num(c.amount), 0));
+function renderPL() {
+  const inv$ = r2(db.invoices.reduce((s, i) => s + invTotal(i), 0)), paid = r2(db.invoices.filter(i => i.status === 'Paid').reduce((s, i) => s + invTotal(i), 0));
+  const ok = db.costs.filter(c => c.status !== 'review'), cost = r2(ok.reduce((s, c) => s + num(c.amount), 0)), over = r2(ok.filter(c => !c.jobId).reduce((s, c) => s + num(c.amount), 0));
+  const pend = r2(db.costs.filter(c => c.status === 'review').reduce((s, c) => s + num(c.amount), 0)), nrev = db.costs.filter(c => c.status === 'review').length;
+  const cls = n => n < 0 ? 'neg' : 'posv', row = (a, b, c) => `<div class="t${c ? ' ' + c : ''}"><span>${a}</span><span>${b}</span></div>`;
+  const jobs = [...db.jobs].sort((a, b) => b.updated - a.updated);
+  view.innerHTML = `<h2>Profit &amp; Loss</h2>
+    <div class="card totals">${row('Invoiced', money(inv$))}${row('Collected (paid invoices)', money(paid))}${row('Costs (confirmed receipts)', money(cost))}${row('&nbsp;&nbsp;of which overhead', money(over), 'mute')}
+      ${row('Profit (invoiced - costs)', `<span class="${cls(inv$ - cost)}">${money(inv$ - cost)}</span>`, 'final')}${row('Cash (collected - costs)', `<span class="${cls(paid - cost)}">${money(paid - cost)}</span>`)}</div>
+    ${nrev ? `<div class="card warn">${nrev} receipt${nrev > 1 ? 's are' : ' is'} waiting for review (${money(pend)}) and not counted yet. Open Accounting.</div>` : ''}
+    <h3>By job</h3>` +
+    (jobs.length ? jobs.map(j => {
+      const e = estById(j.estimateId), billed = jobBilled(j.id), c = jobCosts(j.id), p = r2(billed - c), mg = billed ? (p / billed * 100) : 0, ep = e ? totalsOf(e.lines, e.taxRate).profit : null;
+      return `<div class="card" data-action="plopen" data-id="${esc(j.id)}"><div class="row between"><div><b>${esc(j.number)}</b> ${esc(custName(j.customerId))}</div><div class="big ${cls(p)}">${money(p)}</div></div><div class="mute">${esc(j.name)}</div>
+        <div class="grid2 sm"><div>Contract<br><b>${money(jobContract(j))}</b></div><div>Invoiced<br><b>${money(billed)}</b></div><div>Costs<br><b>${money(c)}</b></div><div>${billed ? 'Margin<br><b>' + mg.toFixed(0) + '%</b>' : ep !== null ? 'Est. profit<br><b>' + money(ep) + '</b>' : 'Margin<br><b>-</b>'}</div></div></div>`;
+    }).join('') : '<div class="card empty">No jobs yet.</div>');
+}
+
+/* ---------- Summary ---------- */
+function renderSummary() {
+  const rows = db.activity.slice(-25).reverse();
+  view.innerHTML = `
+    <h2>Last 25 activities</h2>
+    <div class="card">${rows.length ? rows.map(a => `<div class="act"><span class="dot"></span><div><div>${esc(a.text)}</div><div class="mute">${esc(a.user)} &middot; ${esc(when(a.ts))}</div></div></div>`).join('')
+      : '<div class="empty">Nothing yet. Create your first estimate.</div>'}</div>
+    <div class="btns"><button class="btn" data-action="newest">+ New estimate</button></div>`;
 }
 
 /* ---------- Estimates tab (estimates / catalog / proposal) ---------- */
@@ -465,7 +661,7 @@ async function addPhotos(files) {
   const j = db.jobs.find(x => x.id === jb.id); if (!j) return;
   const note = (($('#pnote') || {}).value || '').trim(); let n = 0;
   for (const f of files) { try { await PH.put({ id: uid(), jobId: j.id, blob: await shrink(f), note, user: user || 'Unknown', ts: Date.now() }); n++; } catch { toast('Could not save one photo'); } }
-  if (n) { log('photo', `Added ${n} photo${n > 1 ? 's' : ''} to ${j.number}${note ? ': ' + note.slice(0, 60) : ''}`); j.updated = Date.now(); persist(); toast(`Added ${n} photo${n > 1 ? 's' : ''}`); if ($('#pnote')) $('#pnote').value = ''; }
+  if (n) { photoDirty = true; log('photo', `Added ${n} photo${n > 1 ? 's' : ''} to ${j.number}${note ? ': ' + note.slice(0, 60) : ''}`); j.updated = Date.now(); persist(); toast(`Added ${n} photo${n > 1 ? 's' : ''}`); if ($('#pnote')) $('#pnote').value = ''; }
   loadGallery(j.id);
 }
 
@@ -649,7 +845,7 @@ document.addEventListener('click', ev => {
     case 'jobinvoice': inv = { mode: 'new', id: null, draft: newInvDraft(jb.id) }; return setTab('invoices');
     case 'jobproposal': { const j = jobOf(jb.id); est = { sub: 'estimates', mode: 'proposal', viewId: j.estimateId, draft: null, picker: false }; return setTab('estimates'); }
     case 'addphoto': return $('#photofile').click();
-    case 'delphoto': { if (!confirm('Delete this photo?')) return; return PH.del(el.dataset.id).then(() => loadGallery(jb.id)); }
+    case 'delphoto': { if (!confirm('Delete this photo?')) return; const pid = el.dataset.id; return PH.del(pid).then(() => { db.deleted.push({ id: pid, t: Date.now() }); persist(); photoDirty = true; loadGallery(jb.id); }); }
     case 'invnew': inv = { mode: 'new', id: null, draft: newInvDraft('') }; return render();
     case 'invback': inv = { mode: 'list', id: null, draft: null }; return render();
     case 'invopen': inv = { mode: 'view', id: el.dataset.id, draft: null }; return render();
@@ -661,6 +857,24 @@ document.addEventListener('click', ev => {
     case 'invdelete': { const i = db.invoices.find(x => x.id === inv.id); if (!i || !confirm('Delete this invoice?')) return; db.invoices = db.invoices.filter(x => x !== i); log('invoice', `Deleted invoice ${i.number}`); persist(); inv = { mode: 'list', id: null, draft: null }; toast('Deleted'); return render(); }
     case 'invemail': return emailInvoice(db.invoices.find(x => x.id === inv.id));
     case 'drive': return syncTap();
+    case 'import-job': return $('#jobfile').click();
+    case 'import-bank': return $('#bankfile').click();
+    case 'checkmail': return checkMail(true);
+    case 'mailallow': localStorage.removeItem('zarch.scope'); tok = null; localStorage.removeItem('zarch.tok'); return connectDrive();
+    case 'acsub': ac.sub = el.dataset.s; return render();
+    case 'acback': ac.mode = 'list'; ac.draft = null; return render();
+    case 'accost-new': ac = { sub: 'costs', mode: 'cost', draft: { date: todayISO(), vendor: '', amount: '', jobId: '', poId: '', overhead: false, note: '', status: 'ok' } }; return render();
+    case 'accost-open': { const c = db.costs.find(x => x.id === el.dataset.id); if (!c) return; ac = { sub: 'costs', mode: 'cost', draft: { ...c } }; return render(); }
+    case 'costsave': return saveCost();
+    case 'costdel': { if (!confirm('Delete this receipt?')) return; db.costs = db.costs.filter(c => c.id !== ac.draft.id); persist(); ac = { sub: 'costs', mode: 'list', draft: null }; toast('Deleted'); return render(); }
+    case 'acpo-new': ac = { sub: 'pos', mode: 'po', draft: { vendor: '', jobId: '', desc: '', amount: '', status: 'Open' } }; return render();
+    case 'acpo-open': { const p = db.pos.find(x => x.id === el.dataset.id); if (!p) return; ac = { sub: 'pos', mode: 'po', draft: { ...p } }; return render(); }
+    case 'posave': { const d = ac.draft; if (!(d.vendor || '').trim()) return toast('Enter the vendor');
+      const rec = { vendor: d.vendor.trim(), jobId: d.jobId || '', desc: (d.desc || '').trim(), amount: String(r2(num(d.amount))), status: d.status || 'Open' };
+      if (d.id) Object.assign(db.pos.find(p => p.id === d.id), rec); else { d.number = 'PO-' + String(++db.seq.po).padStart(4, '0'); db.pos.push({ id: uid(), number: d.number, created: Date.now(), ...rec }); }
+      log('po', `${d.id ? 'Updated' : 'Created'} ${d.number} - ${rec.vendor} ${money(rec.amount)}`); persist(); ac = { sub: 'pos', mode: 'list', draft: null }; toast('Saved'); return render(); }
+    case 'podel': { if (!confirm('Delete this PO?')) return; db.pos = db.pos.filter(p => p.id !== ac.draft.id); persist(); ac = { sub: 'pos', mode: 'list', draft: null }; toast('Deleted'); return render(); }
+    case 'plopen': jb = { mode: 'detail', id: el.dataset.id, draft: null }; return setTab('jobs');
     case 'savetax': { const v = num($('#mattax').value); if (v < 0 || v > 20) return toast('Enter a rate like 7'); db.settings.matTax = String(v); persist(); return toast('Saved. Applies to new items.'); }
     case 'import-cust': return $('#csvfile').click();
     case 'import-cat': return $('#catfile').click();
@@ -674,6 +888,7 @@ document.addEventListener('click', ev => {
 
 view.addEventListener('input', ev => {
   const t = ev.target;
+  if (t.dataset.a !== undefined && ac.draft) { ac.draft[t.dataset.a] = t.type === 'checkbox' ? t.checked : t.value; return; }
   if (t.dataset.q) { const box = $('#catlist'); if (box) box.innerHTML = catRowsHTML(t.value, t.dataset.q === 'pick' ? 'pick' : 'catedit'); return; }
   if (t.dataset.k && cat.draft) { cat.draft[t.dataset.k] = t.value; return; }
   if (t.tagName === 'SELECT') return;
@@ -690,6 +905,9 @@ view.addEventListener('input', ev => {
 });
 view.addEventListener('change', ev => {
   const t = ev.target, d = est.draft;
+  if (t.dataset.a !== undefined && ac.draft) { ac.draft[t.dataset.a] = t.type === 'checkbox' ? t.checked : t.value; if (t.type === 'checkbox') render(); return; }
+  if (t.id === 'jobfile') return readFile(t, importJobs);
+  if (t.id === 'bankfile') return readFile(t, importBank);
   if (t.id === 'csvfile') return readFile(t, x => importCSV(x, 'cust'));
   if (t.id === 'catfile') return readFile(t, x => importCSV(x, 'cat'));
   if (t.id === 'bakfile') return readFile(t, txt => {

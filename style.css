@@ -8,7 +8,7 @@ body{padding-top:calc(52px + env(safe-area-inset-top));padding-bottom:calc(64px 
 .top-user{font-size:13px;opacity:.8}
 main{max-width:760px;margin:0 auto;padding:14px}
 .tabs{position:fixed;bottom:0;left:0;right:0;z-index:20;display:flex;background:var(--navy);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
-.tabs button{flex:1;border:0;background:none;padding:8px 2px 7px;font-size:11px;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:2px}
+.tabs button{flex:1;min-width:0;border:0;background:none;padding:8px 1px 7px;font-size:10px;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:2px}
 .tabs button i{font-style:normal;font-size:18px;line-height:1}
 .tabs button.on{color:var(--teal);font-weight:700}
 h2{margin:6px 0 12px;font-size:20px}
@@ -95,3 +95,8 @@ label.chk{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink
 input[type=checkbox]{width:20px;height:20px;padding:0;accent-color:var(--teal);flex:none}
 #syncst{margin-left:auto;margin-right:8px;border:1px solid var(--line,#2a3a42);background:transparent;color:var(--mute,#8aa);font-size:11px;padding:4px 9px;border-radius:999px}
 #syncst.ok{color:#5fd08a;border-color:#2e6b48}#syncst.busy{color:var(--teal)}#syncst.auth,#syncst.err{color:#f0b24a;border-color:#7a5a20}
+
+.neg{color:#ff8a8a}.posv{color:#5fd08a}
+.card.warn{border-color:#7a5a20;color:#f0cf8a}
+.pill.warnp{background:#4a3410;color:#f0b24a}
+.grid2.sm{grid-template-columns:repeat(4,1fr);font-size:12px;color:var(--mute);margin-top:8px}.grid2.sm b{color:var(--ink);font-size:14px}
