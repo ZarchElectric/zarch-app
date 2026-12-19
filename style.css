@@ -59,7 +59,7 @@ input[readonly]{background:#16262c;font-weight:700;color:#bff0f6}
 .mark img{display:block;width:100%;height:auto}
 #arc{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
 @keyframes rise{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
-@keyframes glow{from{box-shadow:0 0 30px rgba(60,190,255,.35)}to{box-shadow:0 0 90px rgba(90,210,255,.8)}}
+@keyframes glow{from{box-shadow:0 0 24px rgba(60,190,255,.22)}to{box-shadow:0 0 50px rgba(90,210,255,.4)}}
 @media (prefers-reduced-motion:reduce){.mark{animation:none}}
 /* proposal (paper look, light on purpose so it prints and emails well) */
 .paper{background:#fff;color:#14191c;border-radius:6px;padding:22px 20px;margin-bottom:12px;font-size:14px;line-height:1.45}
@@ -91,3 +91,5 @@ input[readonly]{background:#16262c;font-weight:700;color:#bff0f6}
 .paper .mt14{margin-top:14px}
 .paper .scope{margin:2px 0 8px}
 .photo img{width:100%;border-radius:8px;margin-bottom:8px;display:block}
+#splash.flash{background:#fff;transition:background .08s}
+#splash.flash .mark{animation:none;opacity:0}
