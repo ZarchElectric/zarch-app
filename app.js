@@ -711,45 +711,48 @@ view.addEventListener('change', ev => {
   if (d && t.dataset.f === 'customerId') { d.customerId = t.value; if (t.value === '__new' && !d.newCust) d.newCust = {}; renderEditor(); }
 });
 
-/* ---------- splash: electricity arcing across the gap in the Z ---------- */
+/* ---------- splash: small sparks jumping across the gap between the two wires, 2 seconds ---------- */
 function splash() {
   const sp = $('#splash'), cv = $('#arc'), img = $('.mark img');
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const done = () => { sp.classList.add('hide'); setTimeout(() => sp.remove(), 600); };
-  if (reduce) return setTimeout(done, 900);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setTimeout(done, 900);
   const ctx = cv.getContext('2d'); let W = 0, H = 0;
   const size = () => { const dpr = Math.min(devicePixelRatio || 1, 2); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
-  size();
-  const SX = .496, SY = .356;                       // the spark in the cut cable
-  const ends = [[.74, .02], [.74, .12], [.23, .68], [.26, .66], [.74, .56], [.27, .67]]; // corners/edges of the Z
-  const bolt = (x0, y0, x1, y1, jit, w) => {
-    const n = 10, dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy), nx = -dy / len, ny = dx / len;
-    ctx.beginPath(); ctx.moveTo(x0, y0);
-    for (let i = 1; i < n; i++) { const o = (Math.random() - .5) * jit * (1 - Math.abs(i / n - .5)); ctx.lineTo(x0 + dx * i / n + nx * o, y0 + dy * i / n + ny * o); }
-    ctx.lineTo(x1, y1);
-    ctx.shadowColor = '#4fd8ff'; ctx.shadowBlur = 14;
-    ctx.strokeStyle = 'rgba(80,200,255,.35)'; ctx.lineWidth = w * 4; ctx.stroke();
-    ctx.shadowBlur = 8; ctx.strokeStyle = 'rgba(150,230,255,.85)'; ctx.lineWidth = w * 2; ctx.stroke();
-    ctx.shadowBlur = 0; ctx.strokeStyle = '#fff'; ctx.lineWidth = w; ctx.stroke();
+  size(); addEventListener('resize', size);
+  const A = [.468, .378], B = [.524, .336];            // the two cut wire ends, as fractions of the logo
+  const spark = (p, q, jit, w, hot) => {
+    const dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len, n = 6;
+    ctx.beginPath(); ctx.moveTo(p[0], p[1]);
+    for (let i = 1; i < n; i++) { const o = (Math.random() - .5) * jit; ctx.lineTo(p[0] + dx * i / n + nx * o, p[1] + dy * i / n + ny * o); }
+    ctx.lineTo(q[0], q[1]); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.strokeStyle = `rgba(80,190,255,${.3 * hot})`; ctx.lineWidth = w * 4; ctx.stroke();
+    ctx.strokeStyle = `rgba(160,235,255,${.8 * hot})`; ctx.lineWidth = w * 2; ctx.stroke();
+    ctx.strokeStyle = `rgba(255,255,255,${hot})`; ctx.lineWidth = w; ctx.stroke();
   };
-  const t0 = performance.now(); let last = 0;
-  (function frame(now) {
-    const t = now - t0;
-    if (t > 2700) { ctx.clearRect(0, 0, W, H); return done(); }
-    if (now - last > 70) {
-      last = now; ctx.clearRect(0, 0, W, H);
-      const x = SX * W, y = SY * H, k = Math.min(1, t / 700);       // arcs build up over the first 0.7s
-      const g = ctx.createRadialGradient(x, y, 0, x, y, W * .12);
-      g.addColorStop(0, `rgba(255,250,220,${.55 * k})`); g.addColorStop(1, 'rgba(255,220,120,0)');
-      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-      const short = 2 + (Math.random() * 3 | 0);
-      for (let i = 0; i < short; i++) { const a = Math.random() * 6.283, r = W * (.05 + Math.random() * .13) * k; bolt(x, y, x + Math.cos(a) * r, y + Math.sin(a) * r, W * .03, 1.1); }
-      if (Math.random() < .55 * k) { const e = ends[Math.random() * ends.length | 0]; bolt(x, y, e[0] * W, e[1] * H, W * .05, 1.4); }
-    }
-    requestAnimationFrame(frame);
-  })(t0);
-  if (!img.complete) img.addEventListener('load', size);
-  addEventListener('resize', size);
+  let parts = [], last = 0, t0 = 0;
+  const go = () => {
+    t0 = performance.now();
+    (function frame(now) {
+      const t = now - t0;
+      if (t > 2000) { ctx.clearRect(0, 0, W, H); return done(); }
+      if (now - last > 70) {
+        last = now; ctx.clearRect(0, 0, W, H);
+        const a = [A[0] * W, A[1] * H], b = [B[0] * W, B[1] * H], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        const k = Math.min(1, t / 500), fade = t > 1700 ? Math.max(0, (2000 - t) / 300) : 1, e = k * fade;
+        const g = ctx.createRadialGradient(mid[0], mid[1], 0, mid[0], mid[1], W * .09);
+        g.addColorStop(0, `rgba(255,245,210,${.4 * e})`); g.addColorStop(1, 'rgba(255,220,120,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+        if (Math.random() < .35 + .55 * e) spark(a, b, W * .018, .9, e);
+        if (Math.random() < .5 * e) spark(a, b, W * .03, .7, e * .8);
+        if (Math.random() < .7 * e) { const an = Math.random() * 6.283, sp2 = 30 + Math.random() * 80; parts.push({ x: mid[0], y: mid[1], vx: Math.cos(an) * sp2, vy: Math.sin(an) * sp2 - 20, life: .4 + Math.random() * .3 }); }
+        parts = parts.filter(p => (p.life -= .07) > 0);
+        ctx.fillStyle = '#d8f6ff';
+        parts.forEach(p => { p.x += p.vx * .07; p.y += p.vy * .07; p.vy += 160 * .07; ctx.globalAlpha = Math.min(1, p.life * 2) * fade; ctx.fillRect(p.x, p.y, 1.8, 1.8); });
+        ctx.globalAlpha = 1;
+      }
+      requestAnimationFrame(frame);
+    })(performance.now());
+  };
+  if (img.complete) go(); else { img.addEventListener('load', go); setTimeout(done, 4000); }
 }
 
 /* ---------- start ---------- */
