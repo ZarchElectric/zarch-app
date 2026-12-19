@@ -53,11 +53,11 @@ input[readonly]{background:#16262c;font-weight:700;color:#bff0f6}
 #toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%) translateY(20px);background:#e7eff1;color:#071014;padding:10px 16px;border-radius:99px;font-size:14px;opacity:0;pointer-events:none;transition:.25s;z-index:60;max-width:90%}
 #toast.show{opacity:1;transform:translateX(-50%)}
 /* splash */
-#splash{position:fixed;inset:0;z-index:100;background:radial-gradient(ellipse at 50% 42%,#0e2230 0%,#04080b 70%);display:flex;align-items:center;justify-content:center;transition:opacity .6s}
+#splash{position:fixed;inset:0;z-index:100;background:radial-gradient(ellipse at 50% 42%,#0e2230 0%,#04080b 70%);display:flex;align-items:center;justify-content:center;transition:opacity .5s}
 #splash.hide{opacity:0;pointer-events:none}
-.mark{position:relative;width:min(66vw,360px);background:#fff;border-radius:22px;padding:12px 12px 4px;animation:rise .9s ease-out both,glow 1.1s ease-in-out infinite alternate}
+.mark{position:relative;width:min(78vw,420px);background:#fff;border-radius:22px;overflow:hidden;animation:rise .9s ease-out both}
 .mark img{display:block;width:100%;height:auto}
-#arc{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+.mark canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 @keyframes rise{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
 @keyframes glow{from{box-shadow:0 0 24px rgba(60,190,255,.22)}to{box-shadow:0 0 50px rgba(90,210,255,.4)}}
 @media (prefers-reduced-motion:reduce){.mark{animation:none}}
@@ -91,7 +91,5 @@ input[readonly]{background:#16262c;font-weight:700;color:#bff0f6}
 .paper .mt14{margin-top:14px}
 .paper .scope{margin:2px 0 8px}
 .photo img{width:100%;border-radius:8px;margin-bottom:8px;display:block}
-#splash.flash{background:#fff;transition:background .08s}
-#splash.flash .mark{animation:none;opacity:0}
 label.chk{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink);margin:10px 0 0}
 input[type=checkbox]{width:20px;height:20px;padding:0;accent-color:var(--teal);flex:none}

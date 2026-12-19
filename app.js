@@ -609,73 +609,45 @@ view.addEventListener('change', ev => {
   if (d && t.dataset.f === 'customerId') { d.customerId = t.value; if (t.value === '__new' && !d.newCust) d.newCust = {}; renderEditor(); }
 });
 
-/* ---------- splash: small sparks across the cut wire, then one arc flash to white ---------- */
+/* ---------- splash: electricity arcing across the gap in the Z ---------- */
 function splash() {
   const sp = $('#splash'), cv = $('#arc'), img = $('.mark img');
-  const done = () => { sp.classList.add('hide'); setTimeout(() => sp.remove(), 800); };
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setTimeout(done, 900);
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const done = () => { sp.classList.add('hide'); setTimeout(() => sp.remove(), 600); };
+  if (reduce) return setTimeout(done, 900);
   const ctx = cv.getContext('2d'); let W = 0, H = 0;
-  const size = () => { const dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
-  size(); addEventListener('resize', size);
-  const gap = () => { const r = img.getBoundingClientRect(); return { r, a: [r.left + .468 * r.width, r.top + .378 * r.height], b: [r.left + .524 * r.width, r.top + .336 * r.height] }; };
-  const stroke = (pts, w, hot) => {
-    ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
-    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    ctx.strokeStyle = `rgba(80,180,255,${.25 * hot})`; ctx.lineWidth = w * 5; ctx.stroke();
-    ctx.strokeStyle = `rgba(150,230,255,${.7 * hot})`; ctx.lineWidth = w * 2.2; ctx.stroke();
-    ctx.strokeStyle = `rgba(255,255,255,${hot})`; ctx.lineWidth = w; ctx.stroke();
+  const size = () => { const dpr = Math.min(devicePixelRatio || 1, 2); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
+  size();
+  const SX = .496, SY = .356;                       // the spark in the cut cable
+  const ends = [[.74, .02], [.74, .12], [.23, .68], [.26, .66], [.74, .56], [.27, .67]]; // corners/edges of the Z
+  const bolt = (x0, y0, x1, y1, jit, w) => {
+    const n = 10, dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy), nx = -dy / len, ny = dx / len;
+    ctx.beginPath(); ctx.moveTo(x0, y0);
+    for (let i = 1; i < n; i++) { const o = (Math.random() - .5) * jit * (1 - Math.abs(i / n - .5)); ctx.lineTo(x0 + dx * i / n + nx * o, y0 + dy * i / n + ny * o); }
+    ctx.lineTo(x1, y1);
+    ctx.shadowColor = '#4fd8ff'; ctx.shadowBlur = 14;
+    ctx.strokeStyle = 'rgba(80,200,255,.35)'; ctx.lineWidth = w * 4; ctx.stroke();
+    ctx.shadowBlur = 8; ctx.strokeStyle = 'rgba(150,230,255,.85)'; ctx.lineWidth = w * 2; ctx.stroke();
+    ctx.shadowBlur = 0; ctx.strokeStyle = '#fff'; ctx.lineWidth = w; ctx.stroke();
   };
-  const bolt = (p, q, jit, w, hot) => {
-    const dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len, n = 7, pts = [p];
-    for (let i = 1; i < n; i++) { const o = (Math.random() - .5) * jit; pts.push([p[0] + dx * i / n + nx * o, p[1] + dy * i / n + ny * o]); }
-    pts.push(q); stroke(pts, w, hot);
-  };
-  const BURST_MS = 250;
-  const SPARK_MS = 1500;           // small sparks until here, then the short-out
-  let parts = [], last = 0, t0 = 0, flashed = false;
-  const go = () => {
-    t0 = performance.now();
-    (function frame(now) {
-      const t = now - t0;
-      if (t > 2400) { ctx.clearRect(0, 0, W, H); return done(); }
-      const { r, a, b } = gap(), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      if (!flashed && t >= SPARK_MS) {              // one arc flash, then everything goes white
-        flashed = true; ctx.clearRect(0, 0, W, H); ctx.globalCompositeOperation = 'lighter';
-        bolt(a, b, r.width * .05, 3.2, 1);
-        const g = ctx.createRadialGradient(mid[0], mid[1], 0, mid[0], mid[1], Math.max(W, H) * .6);
-        g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.35, 'rgba(190,235,255,.8)'); g.addColorStop(1, 'rgba(120,200,255,0)');
-        ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over';
-        sp.classList.add('flash');
-      }
-      if (flashed) { if (t > SPARK_MS + 160) ctx.clearRect(0, 0, W, H); }
-      else if (now - last > (t >= SPARK_MS - BURST_MS ? 40 : 70)) {
-        last = now; ctx.clearRect(0, 0, W, H); ctx.globalCompositeOperation = 'lighter';
-        const k = Math.min(1, t / SPARK_MS);
-        const g = ctx.createRadialGradient(mid[0], mid[1], 0, mid[0], mid[1], r.width * .12);
-        g.addColorStop(0, `rgba(255,245,210,${.35 * k})`); g.addColorStop(1, 'rgba(80,180,255,0)'); ctx.fillStyle = g; ctx.fillRect(mid[0] - r.width * .12, mid[1] - r.width * .12, r.width * .24, r.width * .24);
-        if (t >= SPARK_MS - BURST_MS) {               // last quarter second: 3 bolts at 15, 90 and 134 degrees, each with two branches, redrawn to flicker
-          const L0 = Math.min(W, H) * .36;
-          [15, 90, 134].forEach(deg => {              // 0 = right, 90 = straight up, counterclockwise
-            const ang = -deg * Math.PI / 180, L = L0 * (.9 + Math.random() * .2), c = Math.cos(ang), s2 = Math.sin(ang);
-            bolt(mid, [mid[0] + c * L, mid[1] + s2 * L], L * .14, 2.6, 1);
-            [.4, .7].forEach((f, j) => {
-              const o = [mid[0] + c * L * f, mid[1] + s2 * L * f], ba = ang + (j ? -1 : 1) * (.6 + Math.random() * .3), bl = L * (.35 + Math.random() * .15);
-              bolt(o, [o[0] + Math.cos(ba) * bl, o[1] + Math.sin(ba) * bl], bl * .18, 1.5, .9);
-            });
-          });
-        }
-        if (Math.random() < .35 + .5 * k) bolt(a, b, r.width * .02, .9, .45 + .5 * k);
-        if (k > .55 && Math.random() < .4) bolt(a, [b[0] - (b[0] - a[0]) * .5, b[1] - (b[1] - a[1]) * .5 - r.width * .02], r.width * .015, .8, .8);
-        if (Math.random() < .6) { const ang = Math.random() * 6.283, sp2 = 30 + Math.random() * 90; parts.push({ x: mid[0], y: mid[1], vx: Math.cos(ang) * sp2, vy: Math.sin(ang) * sp2 - 20, life: .4 + Math.random() * .3 }); }
-        parts = parts.filter(p => (p.life -= .07) > 0);
-        ctx.fillStyle = '#d8f6ff';
-        parts.forEach(p => { p.x += p.vx * .07; p.y += p.vy * .07; p.vy += 160 * .07; ctx.globalAlpha = Math.min(1, p.life * 2); ctx.fillRect(p.x, p.y, 1.8, 1.8); });
-        ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-      }
-      requestAnimationFrame(frame);
-    })(performance.now());
-  };
-  if (img.complete) go(); else { img.addEventListener('load', go); setTimeout(done, 4000); }
+  const t0 = performance.now(); let last = 0;
+  (function frame(now) {
+    const t = now - t0;
+    if (t > 2700) { ctx.clearRect(0, 0, W, H); return done(); }
+    if (now - last > 70) {
+      last = now; ctx.clearRect(0, 0, W, H);
+      const x = SX * W, y = SY * H, k = Math.min(1, t / 700);       // arcs build up over the first 0.7s
+      const g = ctx.createRadialGradient(x, y, 0, x, y, W * .12);
+      g.addColorStop(0, `rgba(255,250,220,${.55 * k})`); g.addColorStop(1, 'rgba(255,220,120,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      const short = 2 + (Math.random() * 3 | 0);
+      for (let i = 0; i < short; i++) { const a = Math.random() * 6.283, r = W * (.05 + Math.random() * .13) * k; bolt(x, y, x + Math.cos(a) * r, y + Math.sin(a) * r, W * .03, 1.1); }
+      if (Math.random() < .55 * k) { const e = ends[Math.random() * ends.length | 0]; bolt(x, y, e[0] * W, e[1] * H, W * .05, 1.4); }
+    }
+    requestAnimationFrame(frame);
+  })(t0);
+  if (!img.complete) img.addEventListener('load', size);
+  addEventListener('resize', size);
 }
 
 /* ---------- start ---------- */
