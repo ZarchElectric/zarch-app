@@ -11,7 +11,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const when = ts => new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const longDate = ts => new Date(ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 const todayISO = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const BUILD = '2026-12-18 h';
+const BUILD = '2026-12-18 i';
 const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors LLC', a1: '660 Cottonmouth Drive', a2: 'Osteen, FL 32764', phone: '(407) 505-8895', email: 'admin@zarchelectric.com' };
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
@@ -419,6 +419,29 @@ function importBills(text) {                       // bills from a CSV, each app
 function billsTemplate() {
   const csv = 'date,vendor,amount,job,po,overhead,note\n12/15/2026,City Electric Supply,412.38,JOB-1001,PO-0381,,Wire and boxes\n12/16/2026,Home Depot,86.20,226bar01,,,Fittings\n12/17/2026,Shell,64.10,,,yes,Fuel\n';
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'bills-template.csv'; a.click();
+}
+function importCustomers(text) {                    // QuickBooks customer export: "Parent:Job" rows become jobs, the rest customers
+  const rows = parseCSV(text.replace(/^\uFEFF/, '')); if (rows.length < 2) return toast('That file has no rows');
+  const h = rows[0].map(x => x.trim().toLowerCase()), ix = k => h.indexOf(k), g = (r, k) => (ix(k) < 0 ? '' : (r[ix(k)] || '').trim());
+  if (ix('name') < 0) return toast('CSV needs a "Name" column');
+  let added = 0, updated = 0, jobs = 0, skipped = 0;
+  const addr = r => g(r, 'address') || [g(r, 'street address').replace(/\s*\n\s*/g, ', '), [g(r, 'city'), [g(r, 'state'), g(r, 'zip')].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ');
+  const find = n => db.customers.find(c => c.name.toLowerCase() === n.toLowerCase());
+  rows.slice(1).forEach(r => {
+    const name = g(r, 'name'); if (!name || /^zarch electric/i.test(name)) return;
+    const ci = name.indexOf(':');
+    if (ci > 0) {                                      // sub-customer = a job under its customer
+      const parent = find(name.slice(0, ci).trim()), jn = name.slice(ci + 1).trim();
+      if (!parent || !jn) return skipped++;
+      if (db.jobs.some(j => j.customerId === parent.id && j.name.toLowerCase() === jn.toLowerCase())) return;
+      db.jobs.push({ id: uid(), number: 'JOB-' + (++db.seq.job), customerId: parent.id, name: jn, estimateId: '', status: 'Active', created: Date.now(), updated: Date.now() }); return jobs++;
+    }
+    const rec = { company: g(r, 'company') || g(r, 'company name'), phone: g(r, 'phone'), email: g(r, 'email'), address: addr(r) }, ex = find(name);
+    if (ex) { let ch = false; Object.keys(rec).forEach(k => { if (rec[k] && !ex[k]) { ex[k] = rec[k]; ch = true; } }); if (ch) updated++; }
+    else { db.customers.push({ id: uid(), name, ...rec }); added++; }
+  });
+  if (added || updated || jobs) log('customer', `Imported customers: ${added} new, ${updated} updated, ${jobs} jobs`);
+  persist(); toast(`${added} new customers, ${updated} filled in, ${jobs} jobs added${!(added || updated || jobs) ? ' (everything was already here)' : ''}`); render();
 }
 function importJobs(text) {
   const rows = parseCSV(text.replace(/^\uFEFF/, '')); if (rows.length < 2) return toast('That file has no rows');
@@ -977,7 +1000,7 @@ view.addEventListener('change', ev => {
   if (t.id === 'jobfile') return readFile(t, importJobs);
   if (t.id === 'billfile') return readFile(t, importBills);
   if (t.id === 'bankfile') return readFile(t, importBank);
-  if (t.id === 'csvfile') return readFile(t, x => importCSV(x, 'cust'));
+  if (t.id === 'csvfile') return readFile(t, importCustomers);
   if (t.id === 'catfile') return readFile(t, x => importCSV(x, 'cat'));
   if (t.id === 'bakfile') return readFile(t, txt => {
     try { const n = JSON.parse(txt); if (n.v !== 1 || !Array.isArray(n.estimates)) throw 0;
