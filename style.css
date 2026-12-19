@@ -100,3 +100,7 @@ input[type=checkbox]{width:20px;height:20px;padding:0;accent-color:var(--teal);f
 .card.warn{border-color:#7a5a20;color:#f0cf8a}
 .pill.warnp{background:#4a3410;color:#f0b24a}
 .grid2.sm{grid-template-columns:repeat(4,1fr);font-size:12px;color:var(--mute);margin-top:8px}.grid2.sm b{color:var(--ink);font-size:14px}
+.selbar{display:flex;gap:8px;justify-content:flex-end;margin:4px 0 10px}
+.card .ck{float:left;font-size:24px;line-height:1;margin:0 10px 0 0;color:var(--teal)}
+.card.selected{border-color:var(--teal);background:#12262c}
+.btn:disabled{opacity:.4}

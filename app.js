@@ -251,6 +251,39 @@ function render() {
   if (!user) return renderWho();
   ({ summary: renderSummary, estimates: renderEstimates, jobs: renderJobs,
      invoices: renderInvoices, pl: renderPL, accounting: renderAccounting, settings: renderSettings }[tab])();
+  decorate();
+}
+/* ---------- select several and delete as a group ---------- */
+const SELK = { open: 'est', invopen: 'inv', 'accost-open': 'cost', 'acpo-open': 'po' };
+let sel = { on: false, kind: '', ids: new Set() };
+function selKind() {
+  if (tab === 'estimates' && est.mode === 'list' && est.sub === 'estimates') return 'est';
+  if (tab === 'invoices' && inv.mode === 'list') return 'inv';
+  if (tab === 'accounting' && ac.mode === 'list') return ac.sub === 'pos' ? 'po' : 'cost';
+  return '';
+}
+function decorate() {
+  const k = selKind(); if (!k) { sel.on = false; return; }
+  if (sel.kind !== k) sel = { on: false, kind: k, ids: new Set() };
+  const cards = [...view.querySelectorAll('.card[data-action]')].filter(c => SELK[c.dataset.action] === k); if (!cards.length) return;
+  const n = cards.filter(c => sel.ids.has(c.dataset.id)).length, all = n === cards.length;
+  const bar = document.createElement('div'); bar.className = 'selbar';
+  bar.innerHTML = sel.on ? `<button class="btn sm ghost" data-action="selall">${all ? 'Clear' : 'Select all'}</button><button class="btn sm danger" data-action="seldel"${n ? '' : ' disabled'}>Delete (${n})</button><button class="btn sm ghost" data-action="seldone">Done</button>` : '<button class="btn sm ghost" data-action="selon">Select</button>';
+  cards[0].before(bar);
+  cards.forEach(c => { c.dataset.sel = k; if (sel.on) { const on = sel.ids.has(c.dataset.id); c.classList.toggle('selected', on); c.insertAdjacentHTML('afterbegin', `<span class="ck">${on ? '&#9745;' : '&#9744;'}</span>`); } });
+}
+function deleteSelected() {
+  const ids = sel.ids, n = ids.size; if (!n) return;
+  if (!confirm(`Delete ${n} selected item${n > 1 ? 's' : ''}? This cannot be undone.`)) return;
+  let skipped = 0, done = n;
+  if (sel.kind === 'cost') db.costs = db.costs.filter(c => !ids.has(c.id));
+  else if (sel.kind === 'po') db.pos = db.pos.filter(p => !ids.has(p.id));
+  else if (sel.kind === 'inv') db.invoices = db.invoices.filter(i => !ids.has(i.id));
+  else if (sel.kind === 'est') { const keep = db.estimates.filter(e => ids.has(e.id) && (e.jobId || db.jobs.some(j => j.estimateId === e.id))); skipped = keep.length; done = n - skipped; db.estimates = db.estimates.filter(e => !ids.has(e.id) || keep.includes(e)); }
+  const label = { cost: 'receipts', po: 'purchase orders', inv: 'invoices', est: 'estimates' }[sel.kind];
+  if (done) log(sel.kind === 'cost' ? 'receipt' : sel.kind, `Deleted ${done} ${label}`);
+  persist(); sel = { on: false, kind: sel.kind, ids: new Set() };
+  toast(skipped ? `Deleted ${done}. ${skipped} estimate${skipped > 1 ? 's' : ''} with a job kept.` : `Deleted ${done}`); render();
 }
 function soon(title, what, stage) {
   view.innerHTML = `<h2>${esc(title)}</h2><div class="card soon"><div class="big">Coming in stage ${stage}</div><div class="mute">${esc(what)}</div></div>`;
@@ -794,6 +827,8 @@ function readFile(input, cb) {
 /* ---------- events ---------- */
 document.addEventListener('click', ev => {
   const nav = ev.target.closest('#tabs button'); if (nav) return setTab(nav.dataset.tab);
+  const sc = ev.target.closest('[data-sel]');
+  if (sc && sel.on && sc.dataset.sel === sel.kind) { const id = sc.dataset.id; sel.ids.has(id) ? sel.ids.delete(id) : sel.ids.add(id); return render(); }
   const el = ev.target.closest('[data-action]'); if (!el) return;
   const a = el.dataset.action, d = est.draft;
   switch (a) {
@@ -856,6 +891,10 @@ document.addEventListener('click', ev => {
       log('invoice', `Invoice ${i.number} marked ${i.status.toLowerCase()} - ${money(invTotal(i))}`); persist(); return render(); }
     case 'invdelete': { const i = db.invoices.find(x => x.id === inv.id); if (!i || !confirm('Delete this invoice?')) return; db.invoices = db.invoices.filter(x => x !== i); log('invoice', `Deleted invoice ${i.number}`); persist(); inv = { mode: 'list', id: null, draft: null }; toast('Deleted'); return render(); }
     case 'invemail': return emailInvoice(db.invoices.find(x => x.id === inv.id));
+    case 'selon': sel.on = true; sel.ids = new Set(); return render();
+    case 'seldone': sel.on = false; sel.ids = new Set(); return render();
+    case 'selall': { const ids = [...view.querySelectorAll('.card[data-sel]')].map(c => c.dataset.id); sel.ids = ids.every(i => sel.ids.has(i)) ? new Set() : new Set(ids); return render(); }
+    case 'seldel': return deleteSelected();
     case 'drive': return syncTap();
     case 'import-job': return $('#jobfile').click();
     case 'import-bank': return $('#bankfile').click();
