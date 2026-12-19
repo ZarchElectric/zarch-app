@@ -11,7 +11,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const when = ts => new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const longDate = ts => new Date(ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 const todayISO = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const BUILD = '2026-12-18 j';
+const BUILD = '2026-12-18 k';
 const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors LLC', a1: '660 Cottonmouth Drive', a2: 'Osteen, FL 32764', phone: '(407) 505-8895', email: 'admin@zarchelectric.com' };
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
@@ -310,12 +310,14 @@ function renderSettings() {
       <div class="btns"><button class="btn ghost" data-action="import-cust">Import customers (CSV)</button></div>
       <div class="btns"><button class="btn ghost" data-action="import-cat">Import price catalog (CSV)</button></div>
       <div class="btns"><button class="btn ghost" data-action="import-job">Import jobs (CSV)</button></div>
+      <div class="btns"><button class="btn ghost" data-action="import-inv">Import past invoices (CSV)</button></div>
       <div class="btns"><button class="btn ghost" data-action="import-bills">Import bills to jobs (CSV)</button><button class="btn ghost" data-action="bills-template">Bills template</button></div>
       <div class="btns"><button class="btn ghost" data-action="backup">Download backup</button><button class="btn ghost" data-action="restore">Restore backup</button></div>
       <input type="file" id="csvfile" accept=".csv,text/csv" hidden>
       <input type="file" id="catfile" accept=".csv,text/csv" hidden>
       <input type="file" id="jobfile" accept=".csv,text/csv" hidden>
       <input type="file" id="billfile" accept=".csv,text/csv" hidden>
+      <input type="file" id="invfile" accept=".csv,text/csv" hidden>
       <input type="file" id="bakfile" accept=".json,application/json" hidden>
       <p class="mute">App version ${BUILD}</p>
 
@@ -444,6 +446,29 @@ function importCustomers(text) {                    // QuickBooks customer expor
   if (added || updated || jobs) log('customer', `Imported customers: ${added} new, ${updated} updated, ${jobs} jobs`);
   persist(); toast(`${added} new customers, ${updated} filled in, ${jobs} jobs added${!(added || updated || jobs) ? ' (everything was already here)' : ''}`); render();
 }
+const invPaid = i => i.status === 'Paid' ? invTotal(i) : Math.min(invTotal(i), num(i.paid));
+function importInvoices(text) {                    // past invoices (QuickBooks list): customer or Customer:Job, number, date, amount, paid
+  const rows = parseCSV(text.replace(/^\uFEFF/, '')); if (rows.length < 2) return toast('That file has no rows');
+  const h = rows[0].map(x => x.trim().toLowerCase()), ix = k => h.indexOf(k), g = (r, k) => (ix(k) < 0 ? '' : (r[ix(k)] || '').trim());
+  if (ix('number') < 0 || ix('customer') < 0 || ix('amount') < 0) return toast('Invoices CSV needs number, customer and amount columns');
+  let added = 0, skipped = 0, miss = 0, maxN = 0;
+  rows.slice(1).forEach(r => {
+    const number = g(r, 'number'), amt = num(g(r, 'amount').replace(/[$,]/g, '')); if (!number || amt <= 0) return;
+    if (db.invoices.some(i => i.number === number)) return skipped++;
+    const ref = g(r, 'customer'), ci = ref.indexOf(':'), cn = (ci > 0 ? ref.slice(0, ci) : ref).trim(), jn = ci > 0 ? ref.slice(ci + 1).trim() : '';
+    const c = db.customers.find(x => x.name.toLowerCase() === cn.toLowerCase()); if (!c) return miss++;
+    let job = jn ? db.jobs.find(j => j.customerId === c.id && j.name.toLowerCase() === jn.toLowerCase()) : null;
+    if (!job) { const mine = db.jobs.filter(j => j.customerId === c.id); job = jn ? null : (mine.length === 1 ? mine[0] : mine.find(j => j.name === 'Prior work')); }
+    if (!job) { job = { id: uid(), number: 'JOB-' + (++db.seq.job), customerId: c.id, name: jn || 'Prior work', estimateId: '', status: 'Completed', created: Date.now(), updated: Date.now() }; db.jobs.push(job); }
+    const m = g(r, 'date').match(/(\d+)\/(\d+)\/(\d+)/), created = m ? new Date(+(m[3].length === 2 ? '20' + m[3] : m[3]), +m[1] - 1, +m[2], 12).getTime() : Date.now();
+    const st = /^paid|deposited/i.test(g(r, 'status')) ? 'Paid' : 'Unpaid', paid = num(g(r, 'paid').replace(/[$,]/g, ''));
+    db.invoices.push({ id: uid(), number, jobId: job.id, estimateId: '', customerId: c.id, created, status: st, paidOn: st === 'Paid' ? new Date(created).toISOString().slice(0, 10) : '', paid: st === 'Unpaid' && paid > 0 ? String(paid) : '', notes: 'Imported from QuickBooks', lines: [{ desc: 'Invoice ' + number + ' (imported from QuickBooks)', basis: 'amount', value: String(amt), amount: amt }] });
+    maxN = Math.max(maxN, parseInt(number, 10) || 0); added++;
+  });
+  db.seq.inv = Math.max(db.seq.inv, maxN);
+  if (added) log('invoice', `Imported ${added} past invoices`);
+  persist(); toast(`Imported ${added} invoices${skipped ? `, ${skipped} already there` : ''}${miss ? `, ${miss} customers not found` : ''}`); render();
+}
 function importJobs(text) {
   const rows = parseCSV(text.replace(/^\uFEFF/, '')); if (rows.length < 2) return toast('That file has no rows');
   const h = rows[0].map(x => x.trim().toLowerCase()), iC = h.indexOf('customer'), iN = h.indexOf('name'); if (iC < 0 || iN < 0) return toast('Jobs CSV needs customer and name columns');
@@ -461,7 +486,7 @@ function importJobs(text) {
 /* ---------- Profit & Loss ---------- */
 const jobCosts = id => r2(db.costs.filter(c => c.status !== 'review' && c.jobId === id).reduce((s, c) => s + num(c.amount), 0));
 function renderPL() {
-  const inv$ = r2(db.invoices.reduce((s, i) => s + invTotal(i), 0)), paid = r2(db.invoices.filter(i => i.status === 'Paid').reduce((s, i) => s + invTotal(i), 0));
+  const inv$ = r2(db.invoices.reduce((s, i) => s + invTotal(i), 0)), paid = r2(db.invoices.reduce((s, i) => s + invPaid(i), 0));
   const ok = db.costs.filter(c => c.status !== 'review'), cost = r2(ok.reduce((s, c) => s + num(c.amount), 0)), over = r2(ok.filter(c => !c.jobId).reduce((s, c) => s + num(c.amount), 0));
   const pend = r2(db.costs.filter(c => c.status === 'review').reduce((s, c) => s + num(c.amount), 0)), nrev = db.costs.filter(c => c.status === 'review').length;
   const cls = n => n < 0 ? 'neg' : 'posv', row = (a, b, c) => `<div class="t${c ? ' ' + c : ''}"><span>${a}</span><span>${b}</span></div>`;
@@ -973,6 +998,7 @@ document.addEventListener('click', ev => {
     case 'seldel': return deleteSelected();
     case 'drive': return syncTap();
     case 'import-job': return $('#jobfile').click();
+    case 'import-inv': return $('#invfile').click();
     case 'import-bills': return $('#billfile').click();
     case 'bills-template': return billsTemplate();
     case 'import-bank': return $('#bankfile').click();
@@ -1025,6 +1051,7 @@ view.addEventListener('change', ev => {
   if (t.dataset.a !== undefined && ac.draft) { ac.draft[t.dataset.a] = t.type === 'checkbox' ? t.checked : t.value; if (t.type === 'checkbox') render(); return; }
   if (t.id === 'jobfile') return readFile(t, importJobs);
   if (t.id === 'billfile') return readFile(t, importBills);
+  if (t.id === 'invfile') return readFile(t, importInvoices);
   if (t.id === 'bankfile') return readFile(t, importBank);
   if (t.id === 'csvfile') return readFile(t, importCustomers);
   if (t.id === 'catfile') return readFile(t, x => importCSV(x, 'cat'));
