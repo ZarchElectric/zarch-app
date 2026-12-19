@@ -653,16 +653,16 @@ function splash() {
         const k = Math.min(1, t / SPARK_MS);
         const g = ctx.createRadialGradient(mid[0], mid[1], 0, mid[0], mid[1], r.width * .12);
         g.addColorStop(0, `rgba(255,245,210,${.35 * k})`); g.addColorStop(1, 'rgba(80,180,255,0)'); ctx.fillStyle = g; ctx.fillRect(mid[0] - r.width * .12, mid[1] - r.width * .12, r.width * .24, r.width * .24);
-        if (t >= SPARK_MS - BURST_MS) {               // last quarter second: 6 bolts, each with two branches, redrawn to flicker
-          const L0 = Math.min(W, H) * .34, off = Math.random() * 6.283;
-          for (let i = 0; i < 6; i++) {
-            const ang = off + i * 1.047 + (Math.random() - .5) * .5, L = L0 * (.7 + Math.random() * .5), c = Math.cos(ang), s2 = Math.sin(ang);
-            bolt(mid, [mid[0] + c * L, mid[1] + s2 * L], L * .16, 2.4, 1);
-            [.38, .68].forEach((f, j) => {
-              const o = [mid[0] + c * L * f, mid[1] + s2 * L * f], ba = ang + (j ? -1 : 1) * (.55 + Math.random() * .4), bl = L * (.35 + Math.random() * .2);
-              bolt(o, [o[0] + Math.cos(ba) * bl, o[1] + Math.sin(ba) * bl], bl * .18, 1.4, .9);
+        if (t >= SPARK_MS - BURST_MS) {               // last quarter second: 3 bolts at 15, 90 and 134 degrees, each with two branches, redrawn to flicker
+          const L0 = Math.min(W, H) * .36;
+          [15, 90, 134].forEach(deg => {              // 0 = right, 90 = straight up, counterclockwise
+            const ang = -deg * Math.PI / 180, L = L0 * (.9 + Math.random() * .2), c = Math.cos(ang), s2 = Math.sin(ang);
+            bolt(mid, [mid[0] + c * L, mid[1] + s2 * L], L * .14, 2.6, 1);
+            [.4, .7].forEach((f, j) => {
+              const o = [mid[0] + c * L * f, mid[1] + s2 * L * f], ba = ang + (j ? -1 : 1) * (.6 + Math.random() * .3), bl = L * (.35 + Math.random() * .15);
+              bolt(o, [o[0] + Math.cos(ba) * bl, o[1] + Math.sin(ba) * bl], bl * .18, 1.5, .9);
             });
-          }
+          });
         }
         if (Math.random() < .35 + .5 * k) bolt(a, b, r.width * .02, .9, .45 + .5 * k);
         if (k > .55 && Math.random() < .4) bolt(a, [b[0] - (b[0] - a[0]) * .5, b[1] - (b[1] - a[1]) * .5 - r.width * .02], r.width * .015, .8, .8);
