@@ -1,0 +1,57 @@
+:root{--teal:#1f8a96;--navy:#0f2a33;--ink:#1b2428;--mute:#66767d;--line:#dfe6e8;--bg:#f3f6f7;--card:#fff;--warn:#c0392b;--ok:#1e8e5a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+body{padding-top:calc(52px + env(safe-area-inset-top));padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+.top{position:fixed;top:0;left:0;right:0;z-index:20;display:flex;align-items:center;gap:10px;padding:8px 14px;padding-top:calc(8px + env(safe-area-inset-top));background:var(--navy);color:#fff}
+.top-logo{width:34px;height:34px;border-radius:8px;background:#fff}
+.top-title{font-weight:700;letter-spacing:.3px;flex:1}
+.top-user{font-size:13px;opacity:.85}
+main{max-width:760px;margin:0 auto;padding:14px}
+.tabs{position:fixed;bottom:0;left:0;right:0;z-index:20;display:flex;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs button{flex:1;border:0;background:none;padding:8px 2px 7px;font-size:11px;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:2px}
+.tabs button i{font-style:normal;font-size:18px;line-height:1}
+.tabs button.on{color:var(--teal);font-weight:700}
+h2{margin:6px 0 12px;font-size:20px}
+h3{margin:18px 0 8px;font-size:15px;color:var(--mute);text-transform:uppercase;letter-spacing:.5px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+.row{display:flex;gap:10px;align-items:center}
+.row.between{justify-content:space-between}
+.mute{color:var(--mute);font-size:13px}
+.right{text-align:right}
+.big{font-size:18px;font-weight:700}
+label{display:block;font-size:12px;color:var(--mute);margin:8px 0 3px}
+input,select,textarea{width:100%;padding:11px 10px;border:1px solid #c9d3d6;border-radius:9px;font:inherit;background:#fff;color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--teal);border-color:var(--teal)}
+input[readonly]{background:#eef3f4;font-weight:700}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.btn{border:0;border-radius:10px;padding:12px 16px;font:inherit;font-weight:700;background:var(--teal);color:#fff;width:100%}
+.btn.ghost{background:#e4eef0;color:var(--navy)}
+.btn.danger{background:#fff;color:var(--warn);border:1px solid var(--warn)}
+.btn.sm{width:auto;padding:8px 12px;font-size:14px}
+.btns{display:flex;gap:10px;margin-top:10px}
+.btns .btn{flex:1}
+.line{position:relative}
+.line .x{position:absolute;top:6px;right:6px;border:0;background:none;color:var(--warn);font-size:22px;line-height:1;padding:4px 8px}
+.line-no{font-size:12px;color:var(--mute);font-weight:700}
+.totals .t{display:flex;justify-content:space-between;padding:3px 0}
+.totals .t.final{font-size:19px;font-weight:800;border-top:1px solid var(--line);margin-top:4px;padding-top:8px}
+.act{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.act:last-child{border-bottom:0}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--teal);margin-top:6px;flex:none}
+.empty{text-align:center;color:var(--mute);padding:26px 10px}
+.pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;background:#e4eef0;color:var(--navy);font-weight:700}
+.soon{text-align:center;padding:50px 16px}
+.soon .big{margin-bottom:6px}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%) translateY(20px);background:var(--navy);color:#fff;padding:10px 16px;border-radius:99px;font-size:14px;opacity:0;pointer-events:none;transition:.25s;z-index:60;max-width:90%}
+#toast.show{opacity:1;transform:translateX(-50%)}
+/* splash / loading screen */
+#splash{position:fixed;inset:0;z-index:100;background:#fff;display:flex;align-items:center;justify-content:center;transition:opacity .5s}
+#splash.hide{opacity:0;pointer-events:none}
+.mark{position:relative;width:min(78vw,420px)}
+.mark img{display:block;width:100%;height:auto;animation:rise .9s ease-out both}
+.mark canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+@keyframes rise{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.mark img{animation:none}}
+.nomt{margin:0 0 12px}
+.mt{margin-top:10px}

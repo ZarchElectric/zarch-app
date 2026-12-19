@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#0f2a33">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Zarch">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<title>Zarch Electric</title>
+</head>
+<body>
+
+<div id="splash" aria-hidden="true">
+  <div class="mark">
+    <img src="logo.png" alt="">
+    <canvas id="arc"></canvas>
+  </div>
+</div>
+
+<header class="top">
+  <img src="icons/icon-192.png" alt="" class="top-logo">
+  <div class="top-title">Zarch Electric</div>
+  <div class="top-user" id="whoami"></div>
+</header>
+
+<main id="view"></main>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="summary" class="on"><i>&#9776;</i>Summary</button>
+  <button data-tab="estimates"><i>&#9998;</i>Estimates</button>
+  <button data-tab="jobs"><i>&#128295;</i>Jobs</button>
+  <button data-tab="invoices"><i>&#36;</i>Invoices</button>
+  <button data-tab="pl"><i>&#9650;</i>P&amp;L</button>
+  <button data-tab="accounting"><i>&#128196;</i>Accounting</button>
+</nav>
+
+<div id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
