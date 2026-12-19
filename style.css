@@ -8,7 +8,7 @@ body{padding-top:calc(52px + env(safe-area-inset-top));padding-bottom:calc(64px 
 .top-user{font-size:13px;opacity:.8}
 main{max-width:760px;margin:0 auto;padding:14px}
 .tabs{position:fixed;bottom:0;left:0;right:0;z-index:20;display:flex;background:var(--navy);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
-.tabs button{flex:1;min-width:0;border:0;background:none;padding:8px 1px 7px;font-size:10px;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:2px}
+.tabs button{flex:1;min-width:0;border:0;background:none;padding:8px 0 7px;font-size:9.5px;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:2px}
 .tabs button i{font-style:normal;font-size:18px;line-height:1}
 .tabs button.on{color:var(--teal);font-weight:700}
 h2{margin:6px 0 12px;font-size:20px}
@@ -105,3 +105,5 @@ input[type=checkbox]{width:20px;height:20px;padding:0;accent-color:var(--teal);f
 .card.selected{border-color:var(--teal);background:#12262c}
 .btn:disabled{opacity:.4}
 .selbar select{flex:1;min-width:0}
+.lnk{color:var(--teal);text-decoration:underline}
+.card.photo img{width:100%;border-radius:8px;display:block}

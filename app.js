@@ -11,7 +11,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const when = ts => new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const longDate = ts => new Date(ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 const todayISO = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const BUILD = '2026-12-18 l';
+const BUILD = '2026-12-18 m';
 const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors LLC', a1: '660 Cottonmouth Drive', a2: 'Osteen, FL 32764', phone: '(407) 505-8895', email: 'admin@zarchelectric.com' };
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
@@ -251,15 +251,16 @@ function render() {
   $('#whoami').textContent = user;
   if (!user) return renderWho();
   ({ summary: renderSummary, estimates: renderEstimates, jobs: renderJobs,
-     invoices: renderInvoices, pl: renderPL, accounting: renderAccounting, settings: renderSettings }[tab])();
+     invoices: renderInvoices, bills: renderBills, pl: renderPL, accounting: renderAccounting, settings: renderSettings }[tab])();
   decorate();
 }
 /* ---------- select several and delete as a group ---------- */
-const SELK = { open: 'est', invopen: 'inv', 'accost-open': 'cost', 'acpo-open': 'po' };
+const SELK = { open: 'est', invopen: 'inv', 'accost-open': 'cost', 'acpo-open': 'po', 'bill-open': 'bill' };
 let sel = { on: false, kind: '', ids: new Set() };
 function selKind() {
   if (tab === 'estimates' && est.mode === 'list' && est.sub === 'estimates') return 'est';
   if (tab === 'invoices' && inv.mode === 'list') return 'inv';
+  if (tab === 'bills' && bl.mode === 'list') return 'bill';
   if (tab === 'accounting' && ac.mode === 'list') return ac.sub === 'pos' ? 'po' : 'cost';
   return '';
 }
@@ -271,18 +272,18 @@ function decorate() {
   const bar = document.createElement('div'); bar.className = 'selbar';
   bar.innerHTML = sel.on ? `<button class="btn sm ghost" data-action="selall">${all ? 'Clear' : 'Select all'}</button><button class="btn sm danger" data-action="seldel"${n ? '' : ' disabled'}>Delete (${n})</button><button class="btn sm ghost" data-action="seldone">Done</button>` : '<button class="btn sm ghost" data-action="selon">Select</button>';
   cards[0].before(bar);
-  if (sel.on && k === 'cost' && n) { const b2 = document.createElement('div'); b2.className = 'selbar'; b2.innerHTML = `<select id="bulkjob">${jobOptions('')}</select><button class="btn sm" data-action="selassign">Assign ${n} to job</button>`; bar.after(b2); }
+  if (sel.on && (k === 'cost' || k === 'bill') && n) { const b2 = document.createElement('div'); b2.className = 'selbar'; b2.innerHTML = `<select id="bulkjob">${jobOptions('')}</select><button class="btn sm" data-action="selassign">Assign ${n} to job</button>`; bar.after(b2); }
   cards.forEach(c => { c.dataset.sel = k; if (sel.on) { const on = sel.ids.has(c.dataset.id); c.classList.toggle('selected', on); c.insertAdjacentHTML('afterbegin', `<span class="ck">${on ? '&#9745;' : '&#9744;'}</span>`); } });
 }
 function deleteSelected() {
   const ids = sel.ids, n = ids.size; if (!n) return;
   if (!confirm(`Delete ${n} selected item${n > 1 ? 's' : ''}? This cannot be undone.`)) return;
   let skipped = 0, done = n;
-  if (sel.kind === 'cost') db.costs = db.costs.filter(c => !ids.has(c.id));
+  if (sel.kind === 'cost' || sel.kind === 'bill') { if (sel.kind === 'bill') ids.forEach(deleteBillPhotos); db.costs = db.costs.filter(c => !ids.has(c.id)); }
   else if (sel.kind === 'po') db.pos = db.pos.filter(p => !ids.has(p.id));
   else if (sel.kind === 'inv') db.invoices = db.invoices.filter(i => !ids.has(i.id));
   else if (sel.kind === 'est') { const keep = db.estimates.filter(e => ids.has(e.id) && (e.jobId || db.jobs.some(j => j.estimateId === e.id))); skipped = keep.length; done = n - skipped; db.estimates = db.estimates.filter(e => !ids.has(e.id) || keep.includes(e)); }
-  const label = { cost: 'receipts', po: 'purchase orders', inv: 'invoices', est: 'estimates' }[sel.kind];
+  const label = { cost: 'receipts', bill: 'bills', po: 'purchase orders', inv: 'invoices', est: 'estimates' }[sel.kind];
   if (done) log(sel.kind === 'cost' ? 'receipt' : sel.kind, `Deleted ${done} ${label}`);
   persist(); sel = { on: false, kind: sel.kind, ids: new Set() };
   toast(skipped ? `Deleted ${done}. ${skipped} estimate${skipped > 1 ? 's' : ''} with a job kept.` : `Deleted ${done}`); render();
@@ -482,6 +483,56 @@ function importJobs(text) {
   if (added) log('job', `Imported ${added} jobs`);
   persist(); toast(`Imported ${added} jobs${miss ? `, ${miss} customers not found` : ''}`); render();
 }
+
+
+/* ---------- Bills: create one, or upload a photo / CSV of bills ---------- */
+let bl = { mode: 'list', draft: null, photoBlob: null, url: '' };
+const newBill = () => ({ vendor: '', ref: '', date: todayISO(), amount: '', jobId: '', poId: '', overhead: false, paid: false, note: '' });
+function renderBills() {
+  if (bl.mode === 'form') return renderBillForm();
+  const list = db.costs.filter(c => c.source === 'bill').sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const owed = r2(list.filter(c => !c.paid).reduce((s, c) => s + num(c.amount), 0));
+  view.innerHTML = `<h2>Bills</h2>
+    <div class="btns nomt"><button class="btn" data-action="bill-new">+ Create bill</button><button class="btn ghost" data-action="bill-upload">Upload bill</button></div>
+    <input type="file" id="billup" accept="image/*,.csv,text/csv" hidden>
+    <p class="mute">Upload a photo of a bill, or a CSV with many bills (date, vendor, amount, job, po, overhead, note). <a class="lnk" data-action="bills-template">Get the CSV template</a></p>` +
+    (list.length ? `<div class="card totals"><div class="t"><span>Unpaid bills</span><span>${money(owed)}</span></div></div>` : '') +
+    (list.length ? list.map(c => `<div class="card" data-action="bill-open" data-id="${esc(c.id)}"><div class="row between"><div><b>${esc(c.vendor || 'Vendor')}</b> ${c.paid ? '<span class="pill">Paid</span>' : '<span class="pill warnp">Unpaid</span>'}</div><div class="big">${money(c.amount)}</div></div><div>${esc(c.overhead || !c.jobId ? 'Overhead' : jobLabel(c.jobId))}${c.poId ? ' &middot; ' + esc(poOf(c.poId).number || '') : ''}</div><div class="mute">${esc(c.date || '')}${c.ref ? ' &middot; #' + esc(c.ref) : ''}${c.note ? ' &middot; ' + esc(c.note.slice(0, 60)) : ''}</div></div>`).join('') : '<div class="card empty">No bills yet. Create one or upload a photo.</div>');
+}
+function renderBillForm() {
+  const d = bl.draft;
+  view.innerHTML = `<div class="row between"><h2>${d.id ? 'Bill' : 'New bill'}</h2><button class="btn sm ghost" data-action="bill-back">Back</button></div>
+    <div class="card"><label>Vendor</label><input data-bl="vendor" value="${esc(d.vendor)}" maxlength="80">
+      <label>Bill number (optional)</label><input data-bl="ref" value="${esc(d.ref)}" maxlength="40">
+      <label>Date</label><input type="date" data-bl="date" value="${esc(d.date)}">
+      <label>Amount</label><input data-bl="amount" inputmode="decimal" value="${esc(d.amount)}" placeholder="0.00">
+      <label>Apply to job</label><select data-bl="jobId">${jobOptions(d.jobId)}</select>
+      <label>Purchase order (optional)</label><select data-bl="poId">${poOptions(d.poId)}</select>
+      <label class="chk"><input type="checkbox" data-bl="overhead"${d.overhead ? ' checked' : ''}> Overhead / not a job cost</label>
+      <label class="chk"><input type="checkbox" data-bl="paid"${d.paid ? ' checked' : ''}> Paid</label>
+      <label>Note</label><textarea data-bl="note" rows="2" maxlength="300">${esc(d.note)}</textarea></div>
+    <h3>Photo of the bill</h3><div class="card photo" id="billphoto"><div class="mute">No photo attached.</div></div>
+    <div class="btns"><button class="btn ghost" data-action="bill-photo">${bl.photoBlob || d.id ? 'Replace photo' : 'Add photo'}</button></div>
+    <input type="file" id="billimg" accept="image/*" hidden>
+    <div class="btns"><button class="btn" data-action="billsave">Save</button>${d.id ? '<button class="btn danger" data-action="billdel">Delete</button>' : ''}</div>`;
+  showBillPhoto();
+}
+async function showBillPhoto() {
+  const box = $('#billphoto'); if (!box) return; let blob = bl.photoBlob;
+  if (!blob && bl.draft && bl.draft.id) { try { const p = (await PH.all()).find(x => x.jobId === 'bill-' + bl.draft.id); blob = p && p.blob; } catch { } }
+  if (bl.url) URL.revokeObjectURL(bl.url);
+  if (blob) { bl.url = URL.createObjectURL(blob); box.innerHTML = `<img src="${bl.url}" alt="">`; }
+}
+async function saveBill() {
+  const d = bl.draft, amt = num(d.amount); if (amt <= 0) return toast('Enter the amount');
+  const po = poOf(d.poId); if (d.poId && !d.jobId && po.jobId) d.jobId = po.jobId;
+  const rec = { date: d.date || todayISO(), vendor: (d.vendor || '').trim(), amount: String(r2(amt)), jobId: d.overhead ? '' : (d.jobId || ''), poId: d.poId || '', overhead: !!d.overhead, note: (d.note || '').trim(), ref: (d.ref || '').trim(), paid: !!d.paid, status: 'ok', source: 'bill' };
+  let id = d.id; if (id) Object.assign(db.costs.find(c => c.id === id), rec); else { id = uid(); db.costs.push({ id, ...rec }); }
+  if (bl.photoBlob) { try { await PH.put({ id: uid(), jobId: 'bill-' + id, blob: bl.photoBlob, note: 'Bill ' + (rec.ref || rec.vendor), user: user || 'Unknown', ts: Date.now() }); photoDirty = true; } catch { toast('Saved, but the photo could not be stored'); } }
+  log('bill', `${d.id ? 'Updated' : 'Added'} bill ${money(amt)} from ${rec.vendor || 'vendor'}${rec.jobId ? ' for ' + jobOf(rec.jobId).number : ''}`);
+  persist(); bl = { mode: 'list', draft: null, photoBlob: null, url: '' }; toast('Saved'); render();
+}
+async function deleteBillPhotos(id) { try { for (const p of (await PH.all()).filter(x => x.jobId === 'bill-' + id)) { await PH.del(p.id); db.deleted.push({ id: p.id, t: Date.now() }); } photoDirty = true; } catch { } }
 
 /* ---------- Profit & Loss ---------- */
 const jobCosts = id => r2(db.costs.filter(c => c.status !== 'review' && c.jobId === id).reduce((s, c) => s + num(c.amount), 0));
@@ -991,7 +1042,14 @@ document.addEventListener('click', ev => {
     case 'cvback': cv.id = null; return render();
     case 'selassign': { const jid = $('#bulkjob').value, ids = [...sel.ids]; if (!ids.length) return;
       ids.forEach(id => { const c = db.costs.find(x => x.id === id); if (c) { c.jobId = jid; c.overhead = !jid; c.status = 'ok'; } });
-      log('receipt', `Assigned ${ids.length} receipts to ${jid ? jobOf(jid).number : 'overhead'}`); persist(); sel = { on: false, kind: 'cost', ids: new Set() }; toast(`Assigned ${ids.length}`); return render(); }
+      log('receipt', `Assigned ${ids.length} receipts to ${jid ? jobOf(jid).number : 'overhead'}`); persist(); sel = { on: false, kind: sel.kind, ids: new Set() }; toast(`Assigned ${ids.length}`); return render(); }
+    case 'bill-new': bl = { mode: 'form', draft: newBill(), photoBlob: null, url: '' }; return render();
+    case 'bill-open': { const c = db.costs.find(x => x.id === el.dataset.id); if (!c) return; bl = { mode: 'form', draft: { ...newBill(), ...c }, photoBlob: null, url: '' }; return render(); }
+    case 'bill-back': bl = { mode: 'list', draft: null, photoBlob: null, url: '' }; return render();
+    case 'bill-upload': return $('#billup').click();
+    case 'bill-photo': return $('#billimg').click();
+    case 'billsave': return saveBill();
+    case 'billdel': { if (!confirm('Delete this bill?')) return; const id = bl.draft.id; db.costs = db.costs.filter(c => c.id !== id); deleteBillPhotos(id); persist(); bl = { mode: 'list', draft: null, photoBlob: null, url: '' }; toast('Deleted'); return render(); }
     case 'selon': sel.on = true; sel.ids = new Set(); return render();
     case 'seldone': sel.on = false; sel.ids = new Set(); return render();
     case 'selall': { const ids = [...view.querySelectorAll('.card[data-sel]')].map(c => c.dataset.id); sel.ids = ids.every(i => sel.ids.has(i)) ? new Set() : new Set(ids); return render(); }
@@ -1032,6 +1090,7 @@ document.addEventListener('click', ev => {
 view.addEventListener('input', ev => {
   const t = ev.target;
   if (t.dataset.a !== undefined && ac.draft) { ac.draft[t.dataset.a] = t.type === 'checkbox' ? t.checked : t.value; return; }
+  if (t.dataset.bl !== undefined && bl.draft) { bl.draft[t.dataset.bl] = t.type === 'checkbox' ? t.checked : t.value; return; }
   if (t.dataset.q) { const box = $('#catlist'); if (box) box.innerHTML = catRowsHTML(t.value, t.dataset.q === 'pick' ? 'pick' : 'catedit'); return; }
   if (t.dataset.k && cat.draft) { cat.draft[t.dataset.k] = t.value; return; }
   if (t.tagName === 'SELECT') return;
@@ -1049,8 +1108,11 @@ view.addEventListener('input', ev => {
 view.addEventListener('change', ev => {
   const t = ev.target, d = est.draft;
   if (t.dataset.a !== undefined && ac.draft) { ac.draft[t.dataset.a] = t.type === 'checkbox' ? t.checked : t.value; if (t.type === 'checkbox') render(); return; }
+  if (t.dataset.bl !== undefined && bl.draft) { bl.draft[t.dataset.bl] = t.type === 'checkbox' ? t.checked : t.value; return; }
   if (t.id === 'jobfile') return readFile(t, importJobs);
   if (t.id === 'billfile') return readFile(t, importBills);
+  if (t.id === 'billup') { const f = t.files && t.files[0]; if (!f) return; if (/\.csv$/i.test(f.name) || /csv/.test(f.type)) return readFile(t, importBills); t.value = ''; return shrink(f).then(b => { bl = { mode: 'form', draft: newBill(), photoBlob: b, url: '' }; render(); }).catch(() => toast('Could not read that photo')); }
+  if (t.id === 'billimg') { const f = t.files && t.files[0]; if (!f) return; t.value = ''; return shrink(f).then(b => { bl.photoBlob = b; showBillPhoto(); }).catch(() => toast('Could not read that photo')); }
   if (t.id === 'invfile') return readFile(t, importInvoices);
   if (t.id === 'bankfile') return readFile(t, importBank);
   if (t.id === 'csvfile') return readFile(t, importCustomers);
