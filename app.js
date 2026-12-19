@@ -11,7 +11,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const when = ts => new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const longDate = ts => new Date(ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 const todayISO = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const BUILD = '2026-12-18 s';
+const BUILD = '2026-12-18 t';
 const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors LLC', a1: '660 Cottonmouth Drive', a2: 'Osteen, FL 32764', phone: '(407) 505-8895', email: 'admin@zarchelectric.com' };
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
@@ -853,7 +853,7 @@ const jobOf = id => db.jobs.find(j => j.id === id) || {};
 const estById = id => db.estimates.find(e => e.id === id) || null;
 const invTotal = i => r2(i.lines.reduce((s, l) => s + num(l.amount), 0));
 const jobBilled = id => r2(db.invoices.filter(i => i.jobId === id).reduce((s, i) => s + invTotal(i), 0));
-const jobContract = j => { const e = estById(j.estimateId); return e ? estTotal(e) : 0; };
+const jobContract = j => { const e = estById(j.estimateId); return e ? estTotal(e) : (num(j.contract) || jobBilled(j.id)); };   // no estimate on file (imported jobs): contract = what was invoiced
 function makeJob(customerId, name, estimateId) {
   const j = { id: uid(), number: 'JOB-' + (++db.seq.job), customerId, name, estimateId: estimateId || '', status: 'Active', created: Date.now(), updated: Date.now() };
   db.jobs.push(j);
