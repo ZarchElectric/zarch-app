@@ -15,8 +15,8 @@ const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors L
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
 /* ---------- storage (swap this adapter for Google Drive in a later stage) ---------- */
-const blank = () => ({ v: 1, customers: [], estimates: [], catalog: [], jobs: [], invoices: [], activity: [], seq: { est: 1004, job: 1000, inv: 1015 } });
-const migrate = d => { d.catalog = d.catalog || []; d.jobs = d.jobs || []; d.invoices = d.invoices || []; d.seq = d.seq || {}; d.seq.est = Math.max(d.seq.est || 0, 1004); d.seq.job = Math.max(d.seq.job || 0, 1000); d.seq.inv = Math.max(d.seq.inv || 0, 1015); return d; };
+const blank = () => ({ v: 1, customers: [], estimates: [], catalog: [], jobs: [], invoices: [], activity: [], settings: { matTax: '7' }, seq: { est: 1004, job: 1000, inv: 1015 } });
+const migrate = d => { d.settings = d.settings || {}; if (d.settings.matTax == null) d.settings.matTax = '7'; d.catalog = d.catalog || []; d.jobs = d.jobs || []; d.invoices = d.invoices || []; d.seq = d.seq || {}; d.seq.est = Math.max(d.seq.est || 0, 1004); d.seq.job = Math.max(d.seq.job || 0, 1000); d.seq.inv = Math.max(d.seq.inv || 0, 1015); return d; };
 const Store = {
   load() {
     try {
@@ -41,15 +41,17 @@ function toast(msg) {
 }
 
 /* ---------- estimate math ---------- */
-const linePrice = l => r2(num(l.qty) * num(l.cost) * (1 + num(l.markup) / 100));
-const lineCost = l => r2(num(l.qty) * num(l.cost));
+const lineCost = l => r2(num(l.qty) * num(l.cost) * (1 + num(l.taxPct) / 100));   // material sales tax is part of your cost
+const linePrice = l => r2(lineCost(l) * (1 + num(l.markup) / 100));
+const lineTax = l => r2(num(l.qty) * num(l.cost) * num(l.taxPct) / 100);
 const totalsOf = (lines, taxRate) => {
   const cost = r2(lines.reduce((s, l) => s + lineCost(l), 0));
   const price = r2(lines.reduce((s, l) => s + linePrice(l), 0));
   const tax = r2(price * num(taxRate) / 100);
-  return { cost, price, tax, total: r2(price + tax), profit: r2(price - cost), margin: price ? ((price - cost) / price) * 100 : 0 };
+  const matTax = r2(lines.reduce((s, l) => s + lineTax(l), 0));
+  return { cost, price, tax, matTax, total: r2(price + tax), profit: r2(price - cost), margin: price ? ((price - cost) / price) * 100 : 0 };
 };
-const blankLine = mk => ({ item: '', desc: '', qty: '1', cost: '', markup: String(mk) });
+const blankLine = mk => ({ item: '', desc: '', qty: '1', cost: '', markup: String(mk), taxPct: String(db.settings.matTax) });
 const newDraft = () => ({ id: null, number: null, customerId: '', newCust: null, jobName: '', scope: '', terms: DEFAULT_TERMS, taxRate: '0', defMarkup: '20', lines: [blankLine(20)] });
 
 /* ---------- app state ---------- */
@@ -93,6 +95,8 @@ function renderSummary() {
     <div class="card">
       <label>Your name</label>
       <div class="row"><input id="who" value="${esc(user)}" maxlength="40"><button class="btn sm ghost" data-action="setuser">Save</button></div>
+      <label>Sales tax on materials (%), added to your cost</label>
+      <div class="row"><input id="mattax" inputmode="decimal" value="${esc(db.settings.matTax)}"><button class="btn sm ghost" data-action="savetax">Save</button></div>
       <p class="mute">Data is saved on this device only for now. Shared sync through Google Drive is a later step, so use Backup regularly. Job photos stay on the device that took them and are not in backups yet.</p>
       <div class="btns"><button class="btn ghost" data-action="import-cust">Import customers (CSV)</button></div>
       <div class="btns"><button class="btn ghost" data-action="import-cat">Import price catalog (CSV)</button></div>
@@ -124,7 +128,8 @@ function renderEstimates() {
 
 function editorTotalsHTML(d) {
   const t = totalsOf(d.lines, d.taxRate);
-  return `<div class="t"><span>Your cost</span><span>${money(t.cost)}</span></div>
+  return `<div class="t"><span>Your cost (incl. material tax)</span><span>${money(t.cost)}</span></div>
+    ${t.matTax ? `<div class="t mute"><span>&nbsp;&nbsp;of which sales tax</span><span>${money(t.matTax)}</span></div>` : ''}
     <div class="t"><span>Profit (${t.margin.toFixed(1)}%)</span><span>${money(t.profit)}</span></div>
     <div class="t"><span>Subtotal</span><span>${money(t.price)}</span></div>
     ${t.tax ? `<div class="t"><span>Sales tax</span><span>${money(t.tax)}</span></div>` : ''}
@@ -148,8 +153,7 @@ function renderEditor() {
         <div><label>Email</label><input data-c="email" inputmode="email" value="${esc(nc.email)}"></div></div>
         <label>Address</label><input data-c="address" value="${esc(nc.address)}"></div>` : ''}
       <label>Job / project name</label><input data-f="jobName" value="${esc(d.jobName)}" maxlength="100">
-      <div class="grid2"><div><label>Default markup % for new items</label><input data-f="defMarkup" inputmode="decimal" value="${esc(d.defMarkup)}"></div>
-      <div><label>Sales tax %</label><input data-f="taxRate" inputmode="decimal" value="${esc(d.taxRate)}"></div></div>
+      <label>Default markup % for new items</label><input data-f="defMarkup" inputmode="decimal" value="${esc(d.defMarkup)}">
     </div>
     <h3>Items</h3>
     <div id="lines">${d.lines.map((l, i) => lineHTML(l, i)).join('')}</div>
@@ -174,6 +178,7 @@ function lineHTML(l, i) {
     <div><label>Unit cost ($)</label><input data-i="${i}" data-f="cost" inputmode="decimal" value="${esc(l.cost)}"></div></div>
     <div class="grid2"><div><label>Markup %</label><input data-i="${i}" data-f="markup" inputmode="decimal" value="${esc(l.markup)}"></div>
     <div><label>Client price</label><input readonly id="p-${i}" value="${linePrice(l).toFixed(2)}"></div></div>
+    <label class="chk"><input type="checkbox" data-i="${i}" data-f="taxPct"${num(l.taxPct) ? ' checked' : ''}> Material: ${esc(String(db.settings.matTax))}% sales tax added to my cost</label>
     <button class="star" data-action="tocat" data-i="${i}">Save to price catalog</button></div>`;
 }
 
@@ -512,7 +517,7 @@ document.addEventListener('click', ev => {
     case 'picker': est.picker = true; return renderEditor();
     case 'closepicker': est.picker = false; return renderEditor();
     case 'pick': { const c = db.catalog.find(x => x.id === el.dataset.id); if (!c) return;
-      const l = { item: c.item, desc: c.desc, qty: '1', cost: c.cost, markup: c.markup !== '' && c.markup != null ? String(c.markup) : d.defMarkup };
+      const l = { item: c.item, desc: c.desc, qty: '1', cost: c.cost, markup: c.markup !== '' && c.markup != null ? String(c.markup) : d.defMarkup, taxPct: c.unit === 'hr' ? '0' : String(db.settings.matTax) };
       if (d.lines.length === 1 && !d.lines[0].item.trim() && !num(d.lines[0].cost)) d.lines[0] = l; else d.lines.push(l);
       toast(expired(c) ? 'Added. Note: this price quote has expired' : 'Added ' + c.item); return; }
     case 'save': { const e = saveEstimate(); if (e) { toast('Saved ' + e.number); est.mode = 'list'; est.draft = null; render(); } return; }
@@ -554,6 +559,7 @@ document.addEventListener('click', ev => {
       log('invoice', `Invoice ${i.number} marked ${i.status.toLowerCase()} - ${money(invTotal(i))}`); persist(); return render(); }
     case 'invdelete': { const i = db.invoices.find(x => x.id === inv.id); if (!i || !confirm('Delete this invoice?')) return; db.invoices = db.invoices.filter(x => x !== i); log('invoice', `Deleted invoice ${i.number}`); persist(); inv = { mode: 'list', id: null, draft: null }; toast('Deleted'); return render(); }
     case 'invemail': return emailInvoice(db.invoices.find(x => x.id === inv.id));
+    case 'savetax': { const v = num($('#mattax').value); if (v < 0 || v > 20) return toast('Enter a rate like 7'); db.settings.matTax = String(v); persist(); return toast('Saved. Applies to new items.'); }
     case 'import-cust': return $('#csvfile').click();
     case 'import-cat': return $('#catfile').click();
     case 'restore': return $('#bakfile').click();
@@ -575,7 +581,7 @@ view.addEventListener('input', ev => {
   if (t.dataset.c) { d.newCust = d.newCust || {}; d.newCust[t.dataset.c] = t.value; return; }
   const f = t.dataset.f; if (!f) return;
   if (t.dataset.i !== undefined) {
-    const i = +t.dataset.i; d.lines[i][f] = t.value;
+    const i = +t.dataset.i; d.lines[i][f] = t.type === 'checkbox' ? (t.checked ? String(db.settings.matTax) : '0') : t.value;
     const p = $('#p-' + i); if (p) p.value = linePrice(d.lines[i]).toFixed(2);
     $('#totals').innerHTML = editorTotalsHTML(d);
   } else if (f !== 'customerId') { d[f] = t.value; if (f === 'taxRate') $('#totals').innerHTML = editorTotalsHTML(d); }
@@ -624,6 +630,7 @@ function splash() {
     for (let i = 1; i < n; i++) { const o = (Math.random() - .5) * jit; pts.push([p[0] + dx * i / n + nx * o, p[1] + dy * i / n + ny * o]); }
     pts.push(q); stroke(pts, w, hot);
   };
+  const streakAt = [980, 1240]; let si = 0, streaks = [];
   const SPARK_MS = 1500;           // small sparks until here, then the short-out
   let parts = [], last = 0, t0 = 0, flashed = false;
   const go = () => {
@@ -646,6 +653,9 @@ function splash() {
         const k = Math.min(1, t / SPARK_MS);
         const g = ctx.createRadialGradient(mid[0], mid[1], 0, mid[0], mid[1], r.width * .12);
         g.addColorStop(0, `rgba(255,245,210,${.35 * k})`); g.addColorStop(1, 'rgba(80,180,255,0)'); ctx.fillStyle = g; ctx.fillRect(mid[0] - r.width * .12, mid[1] - r.width * .12, r.width * .24, r.width * .24);
+        if (si < streakAt.length && t >= streakAt[si]) { const tg = [[.74, .02], [.23, .68]][si % 2]; streaks.push({ tg: [r.left + tg[0] * r.width, r.top + tg[1] * r.height], until: t + 170 }); si++; }
+        streaks = streaks.filter(x => t < x.until);
+        streaks.forEach(x => { bolt(mid, x.tg, r.width * .07, 1.7, 1); const m = [(mid[0] + x.tg[0]) / 2, (mid[1] + x.tg[1]) / 2]; bolt(m, [m[0] + (Math.random() - .5) * r.width * .45, m[1] + (Math.random() - .5) * r.width * .45], r.width * .04, 1.1, .85); });
         if (Math.random() < .35 + .5 * k) bolt(a, b, r.width * .02, .9, .45 + .5 * k);
         if (k > .55 && Math.random() < .4) bolt(a, [b[0] - (b[0] - a[0]) * .5, b[1] - (b[1] - a[1]) * .5 - r.width * .02], r.width * .015, .8, .8);
         if (Math.random() < .6) { const ang = Math.random() * 6.283, sp2 = 30 + Math.random() * 90; parts.push({ x: mid[0], y: mid[1], vx: Math.cos(ang) * sp2, vy: Math.sin(ang) * sp2 - 20, life: .4 + Math.random() * .3 }); }

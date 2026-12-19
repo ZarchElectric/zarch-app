@@ -93,3 +93,5 @@ input[readonly]{background:#16262c;font-weight:700;color:#bff0f6}
 .photo img{width:100%;border-radius:8px;margin-bottom:8px;display:block}
 #splash.flash{background:#fff;transition:background .08s}
 #splash.flash .mark{animation:none;opacity:0}
+label.chk{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--ink);margin:10px 0 0}
+input[type=checkbox]{width:20px;height:20px;padding:0;accent-color:var(--teal);flex:none}
