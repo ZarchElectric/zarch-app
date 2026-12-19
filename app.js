@@ -11,7 +11,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const when = ts => new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const longDate = ts => new Date(ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 const todayISO = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const BUILD = '2026-12-18 q';
+const BUILD = '2026-12-18 r';
 const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors LLC', a1: '660 Cottonmouth Drive', a2: 'Osteen, FL 32764', phone: '(407) 505-8895', email: 'admin@zarchelectric.com' };
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
@@ -258,12 +258,13 @@ function render0() {
   decorate();
 }
 /* ---------- select several and delete as a group ---------- */
-const SELK = { open: 'est', invopen: 'inv', 'accost-open': 'cost', 'acpo-open': 'po', 'bill-open': 'bill' };
+const SELK = { open: 'est', invopen: 'inv', 'accost-open': 'cost', 'acpo-open': 'po', 'bill-open': 'bill', openjob: 'job' };
 let sel = { on: false, kind: '', ids: new Set() };
 function selKind() {
   if (tab === 'estimates' && est.mode === 'list' && est.sub === 'estimates') return 'est';
   if (tab === 'invoices' && inv.mode === 'list') return 'inv';
   if (tab === 'bills' && bl.mode === 'list') return 'bill';
+  if (tab === 'jobs' && jb.mode === 'list' && cv.sub !== 'custs') return 'job';
   if (tab === 'accounting' && ac.mode === 'list') return ac.sub === 'pos' ? 'po' : 'cost';
   return '';
 }
@@ -278,10 +279,24 @@ function decorate() {
   if (sel.on && (k === 'cost' || k === 'bill') && n) { const b2 = document.createElement('div'); b2.className = 'selbar'; b2.innerHTML = `<select id="bulkjob">${jobOptions('')}</select><button class="btn sm" data-action="selassign">Assign ${n} to job</button>`; bar.after(b2); }
   cards.forEach(c => { c.dataset.sel = k; if (sel.on) { const on = sel.ids.has(c.dataset.id); c.classList.toggle('selected', on); c.insertAdjacentHTML('afterbegin', `<span class="ck">${on ? '&#9745;' : '&#9744;'}</span>`); } });
 }
+function removeJobs(ids) {   // returns how many were removed; jobs that were invoiced are kept
+  let n = 0, kept = 0;
+  [...ids].forEach(id => {
+    const j = db.jobs.find(x => x.id === id); if (!j) return;
+    if (db.invoices.some(i => i.jobId === id)) { kept++; return; }
+    db.costs.forEach(c => { if (c.jobId === id) { c.jobId = ''; c.overhead = false; c.status = 'review'; } });
+    db.pos.forEach(p => { if (p.jobId === id) p.jobId = ''; });
+    db.estimates.forEach(e => { if (e.jobId === id) e.jobId = ''; });
+    (async () => { try { for (const p of (await PH.all()).filter(x => x.jobId === id)) { await PH.del(p.id); db.deleted.push({ id: p.id, t: Date.now() }); } photoDirty = true; persist(); } catch { } })();
+    db.jobs = db.jobs.filter(x => x.id !== id); n++;
+  });
+  return { n, kept };
+}
 function deleteSelected() {
   const ids = sel.ids, n = ids.size; if (!n) return;
-  if (!confirm(`Delete ${n} selected item${n > 1 ? 's' : ''}? This cannot be undone.`)) return;
+  if (!confirm(`Delete ${n} selected item${n > 1 ? 's' : ''}? This cannot be undone.${sel.kind === 'job' ? ' Costs on these jobs go back to review.' : ''}`)) return;
   let skipped = 0, done = n;
+  if (sel.kind === 'job') { const r = removeJobs(ids); if (r.n) log('job', `Deleted ${r.n} job${r.n > 1 ? 's' : ''}`); persist(); sel = { on: false, kind: 'job', ids: new Set() }; toast(r.kept ? `Deleted ${r.n}. ${r.kept} with invoices kept (delete the invoice first).` : `Deleted ${r.n}`); return render(); }
   if (sel.kind === 'cost' || sel.kind === 'bill') { if (sel.kind === 'bill') ids.forEach(deleteBillPhotos); db.costs = db.costs.filter(c => !ids.has(c.id)); }
   else if (sel.kind === 'po') db.pos = db.pos.filter(p => !ids.has(p.id));
   else if (sel.kind === 'inv') db.invoices = db.invoices.filter(i => !ids.has(i.id));
@@ -841,6 +856,7 @@ function renderJobDetail() {
     <label>Status</label><select data-js="status">${['Active', 'On hold', 'Completed'].map(s => `<option${j.status === s ? ' selected' : ''}>${s}</option>`).join('')}</select></div>
     <div class="card totals"><div class="t"><span>Estimate ${e ? esc(e.number) : '(none)'}</span><span>${money(contract)}</span></div><div class="t"><span>Billed so far</span><span>${money(billed)}</span></div><div class="t final"><span>Left to bill</span><span>${money(contract - billed)}</span></div></div>
     <div class="btns">${e ? '<button class="btn" data-action="jobinvoice">Create invoice</button><button class="btn ghost" data-action="jobproposal">View proposal</button>' : '<button class="btn ghost" data-action="jobback">Invoices need an estimate on the job</button>'}</div>
+    <div class="btns"><button class="btn danger sm" data-action="jobdel">Delete this job</button></div>
     <h3>Photos &amp; notes</h3>
     <div class="card"><label>Note for the next photo</label><textarea id="pnote" rows="2" maxlength="500" placeholder="What does this photo show?"></textarea>
     <div class="btns"><button class="btn" data-action="addphoto">Add photo</button></div>
@@ -1056,6 +1072,7 @@ document.addEventListener('click', ev => {
     case 'mkjob': { const e = saveEstimate(); if (!e) return; let j = db.jobs.find(x => x.id === e.jobId); if (!j) j = makeJob(e.customerId, e.jobName, e.id);
       jb = { mode: 'detail', id: j.id, draft: null }; est.mode = 'list'; est.draft = null; return setTab('jobs'); }
     case 'jobnew': jb = { mode: 'new', id: null, draft: { customerId: '', name: '', estimateId: '' } }; return render();
+    case 'jobdel': { const j = db.jobs.find(x => x.id === jb.id); if (!j) return; if (!confirm(`Delete ${j.number} ${j.name}? Its costs go back to review and photos are removed.`)) return; const r = removeJobs([j.id]); if (!r.n) return toast('This job has invoices. Delete those first.'); log('job', `Deleted ${j.number}`); persist(); jb = { mode: 'list', id: null, draft: null }; toast('Job deleted'); return render(); }
     case 'jobback': jb = { mode: 'list', id: null, draft: null }; return render();
     case 'jobcreate': { const x = jb.draft; if (!x.customerId) return toast('Pick a customer'); const j = makeJob(x.customerId, x.name.trim(), x.estimateId); jb = { mode: 'detail', id: j.id, draft: null }; return render(); }
     case 'openjob': jb = { mode: 'detail', id: el.dataset.id, draft: null }; return render();
