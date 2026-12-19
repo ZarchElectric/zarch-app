@@ -11,7 +11,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const when = ts => new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const longDate = ts => new Date(ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 const todayISO = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const BUILD = '2026-12-18 g';
+const BUILD = '2026-12-18 h';
 const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors LLC', a1: '660 Cottonmouth Drive', a2: 'Osteen, FL 32764', phone: '(407) 505-8895', email: 'admin@zarchelectric.com' };
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
@@ -309,10 +309,12 @@ function renderSettings() {
       <div class="btns"><button class="btn ghost" data-action="import-cust">Import customers (CSV)</button></div>
       <div class="btns"><button class="btn ghost" data-action="import-cat">Import price catalog (CSV)</button></div>
       <div class="btns"><button class="btn ghost" data-action="import-job">Import jobs (CSV)</button></div>
+      <div class="btns"><button class="btn ghost" data-action="import-bills">Import bills to jobs (CSV)</button><button class="btn ghost" data-action="bills-template">Bills template</button></div>
       <div class="btns"><button class="btn ghost" data-action="backup">Download backup</button><button class="btn ghost" data-action="restore">Restore backup</button></div>
       <input type="file" id="csvfile" accept=".csv,text/csv" hidden>
       <input type="file" id="catfile" accept=".csv,text/csv" hidden>
       <input type="file" id="jobfile" accept=".csv,text/csv" hidden>
+      <input type="file" id="billfile" accept=".csv,text/csv" hidden>
       <input type="file" id="bakfile" accept=".json,application/json" hidden>
       <p class="mute">App version ${BUILD}</p>
 
@@ -346,7 +348,7 @@ function renderAccounting() {
     <div class="btns nomt"><button class="btn" data-action="accost-new">+ Receipt</button><button class="btn ghost" data-action="import-bank">Import bank CSV</button></div>
     <input type="file" id="bankfile" accept=".csv,text/csv" hidden>
     ${review.length ? `<div class="card warn"><b>${review.length} to review.</b> Open each one, pick the job, check the amount and Save.</div>` : ''}` +
-    (costs.length ? costs.slice(0, 120).map(c => `<div class="card" data-action="accost-open" data-id="${esc(c.id)}"><div class="row between"><div><b>${esc(c.vendor || 'Unknown vendor')}</b> ${c.status === 'review' ? '<span class="pill warnp">Review</span>' : ''} <span class="pill">${esc(c.source === 'email' ? 'Email' : c.source === 'bank' ? 'Bank' : 'Entered')}</span></div><div class="big">${c.amount ? money(c.amount) : '$?'}</div></div><div>${esc(c.overhead ? 'Overhead' : jobLabel(c.jobId))}${c.poId ? ' &middot; ' + esc(poOf(c.poId).number || '') : ''}</div><div class="mute">${esc(c.date || '')}${c.note ? ' &middot; ' + esc(c.note.slice(0, 80)) : ''}</div></div>`).join('') : '<div class="card empty">No receipts yet. Add one, import your bank file, or email a receipt with the job or PO number in the subject.</div>');
+    (costs.length ? costs.slice(0, 120).map(c => `<div class="card" data-action="accost-open" data-id="${esc(c.id)}"><div class="row between"><div><b>${esc(c.vendor || 'Unknown vendor')}</b> ${c.status === 'review' ? '<span class="pill warnp">Review</span>' : ''} <span class="pill">${esc(c.source === 'email' ? 'Email' : c.source === 'bank' ? 'Bank' : c.source === 'bill' ? 'Bill' : 'Entered')}</span></div><div class="big">${c.amount ? money(c.amount) : '$?'}</div></div><div>${esc(c.overhead ? 'Overhead' : jobLabel(c.jobId))}${c.poId ? ' &middot; ' + esc(poOf(c.poId).number || '') : ''}</div><div class="mute">${esc(c.date || '')}${c.note ? ' &middot; ' + esc(c.note.slice(0, 80)) : ''}</div></div>`).join('') : '<div class="card empty">No receipts yet. Add one, import your bank file, or email a receipt with the job or PO number in the subject.</div>');
 }
 function renderCostForm() {
   const d = ac.draft;
@@ -394,6 +396,29 @@ function importBank(text) {
   });
   if (added) log('receipt', `Imported ${added} bank transactions to review`);
   persist(); toast(`Imported ${added} to review${skipped ? `, ${skipped} already there` : ''}`); ac.sub = 'costs'; render();
+}
+function importBills(text) {                       // bills from a CSV, each applied to its job (and PO) by number or name
+  const rows = parseCSV(text.replace(/^\uFEFF/, '')); if (rows.length < 2) return toast('That file has no rows');
+  const h = rows[0].map(x => x.trim().toLowerCase()), ix = k => h.indexOf(k), g = (r, k) => (ix(k) < 0 ? '' : (r[ix(k)] || '').trim());
+  if (ix('amount') < 0 || ix('vendor') < 0) return toast('Bills CSV needs vendor and amount columns');
+  let ok = 0, rev = 0, dup = 0;
+  rows.slice(1).forEach(r => {
+    const amt = num(g(r, 'amount').replace(/[$,]/g, '')); if (amt <= 0) return;
+    const jref = g(r, 'job').toLowerCase(), pref = g(r, 'po').toLowerCase();
+    const job = jref ? db.jobs.find(j => j.number.toLowerCase() === jref || (j.name || '').toLowerCase() === jref || `${custName(j.customerId)}:${j.name}`.toLowerCase() === jref) : null;
+    const po = pref ? db.pos.find(p => p.number.toLowerCase() === pref) : null;
+    const jobId = job ? job.id : (po && po.jobId) || '', over = /^(y|yes|true|1|overhead)$/i.test(g(r, 'overhead'));
+    const m = g(r, 'date').match(/(\d+)\/(\d+)\/(\d+)|(\d{4})-(\d\d)-(\d\d)/), date = !m ? todayISO() : m[4] ? m[0] : `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+    const key = `bill|${date}|${g(r, 'vendor').toLowerCase()}|${amt}|${jobId}`; if (db.costs.some(c => c.bankKey === key)) return dup++;
+    const good = jobId || over; good ? ok++ : rev++;
+    db.costs.push({ id: uid(), date, vendor: g(r, 'vendor'), amount: String(r2(amt)), jobId: over ? '' : jobId, poId: po ? po.id : '', overhead: over, note: g(r, 'note') || (good ? 'Imported bill' : 'Imported bill - job not found, pick the job'), source: 'bill', status: good ? 'ok' : 'review', bankKey: key });
+  });
+  if (ok + rev) log('receipt', `Imported ${ok + rev} bills (${ok} applied to jobs${rev ? `, ${rev} to review` : ''})`);
+  persist(); toast(`Applied ${ok}${rev ? `, ${rev} need a job (see Accounts)` : ''}${dup ? `, ${dup} already there` : ''}`); render();
+}
+function billsTemplate() {
+  const csv = 'date,vendor,amount,job,po,overhead,note\n12/15/2026,City Electric Supply,412.38,JOB-1001,PO-0381,,Wire and boxes\n12/16/2026,Home Depot,86.20,226bar01,,,Fittings\n12/17/2026,Shell,64.10,,,yes,Fuel\n';
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'bills-template.csv'; a.click();
 }
 function importJobs(text) {
   const rows = parseCSV(text.replace(/^\uFEFF/, '')); if (rows.length < 2) return toast('That file has no rows');
@@ -899,6 +924,8 @@ document.addEventListener('click', ev => {
     case 'seldel': return deleteSelected();
     case 'drive': return syncTap();
     case 'import-job': return $('#jobfile').click();
+    case 'import-bills': return $('#billfile').click();
+    case 'bills-template': return billsTemplate();
     case 'import-bank': return $('#bankfile').click();
     case 'checkmail': return checkMail(true);
     case 'mailallow': localStorage.removeItem('zarch.scope'); tok = null; localStorage.removeItem('zarch.tok'); return connectDrive();
@@ -948,6 +975,7 @@ view.addEventListener('change', ev => {
   const t = ev.target, d = est.draft;
   if (t.dataset.a !== undefined && ac.draft) { ac.draft[t.dataset.a] = t.type === 'checkbox' ? t.checked : t.value; if (t.type === 'checkbox') render(); return; }
   if (t.id === 'jobfile') return readFile(t, importJobs);
+  if (t.id === 'billfile') return readFile(t, importBills);
   if (t.id === 'bankfile') return readFile(t, importBank);
   if (t.id === 'csvfile') return readFile(t, x => importCSV(x, 'cust'));
   if (t.id === 'catfile') return readFile(t, x => importCSV(x, 'cat'));
