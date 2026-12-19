@@ -11,7 +11,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const when = ts => new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const longDate = ts => new Date(ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 const todayISO = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const BUILD = '2026-12-18 o';
+const BUILD = '2026-12-18 p';
 const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors LLC', a1: '660 Cottonmouth Drive', a2: 'Osteen, FL 32764', phone: '(407) 505-8895', email: 'admin@zarchelectric.com' };
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
@@ -408,7 +408,7 @@ function importBills(text) {                       // bills from a CSV, each app
   const rows = parseCSV(text.replace(/^\uFEFF/, '')); if (rows.length < 2) return toast('That file has no rows');
   const h = rows[0].map(x => x.trim().toLowerCase()), ix = k => h.indexOf(k), g = (r, k) => (ix(k) < 0 ? '' : (r[ix(k)] || '').trim());
   if (ix('amount') < 0 || ix('vendor') < 0) return toast('Bills CSV needs vendor and amount columns');
-  let ok = 0, rev = 0, dup = 0;
+  let ok = 0, rev = 0, dup = 0; const seenK = {};
   rows.slice(1).forEach(r => {
     const amt = num(g(r, 'amount').replace(/[$,]/g, '')); if (amt <= 0) return;
     const jref = g(r, 'job').toLowerCase(), pref = g(r, 'po').toLowerCase();
@@ -416,9 +416,9 @@ function importBills(text) {                       // bills from a CSV, each app
     const po = pref ? db.pos.find(p => p.number.toLowerCase() === pref) : null;
     const jobId = job ? job.id : (po && po.jobId) || '', over = /^(y|yes|true|1|overhead)$/i.test(g(r, 'overhead'));
     const m = g(r, 'date').match(/(\d+)\/(\d+)\/(\d+)|(\d{4})-(\d\d)-(\d\d)/), date = !m ? todayISO() : m[4] ? m[0] : `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
-    const key = `bill|${date}|${g(r, 'vendor').toLowerCase()}|${amt}|${jobId}`; if (db.costs.some(c => c.bankKey === key)) return dup++;
+    const k0 = `bill|${date}|${g(r, 'vendor').toLowerCase()}|${amt}|${jobId}`, nth = seenK[k0] = (seenK[k0] || 0) + 1, key = k0 + '#' + nth; if (db.costs.some(c => c.bankKey === key)) return dup++;
     const good = jobId || over; good ? ok++ : rev++;
-    db.costs.push({ id: uid(), date, vendor: g(r, 'vendor'), amount: String(r2(amt)), jobId: over ? '' : jobId, poId: po ? po.id : '', overhead: over, note: g(r, 'note') || (good ? 'Imported bill' : 'Imported bill - job not found, pick the job'), source: 'bill', status: good ? 'ok' : 'review', bankKey: key });
+    db.costs.push({ id: uid(), date, vendor: g(r, 'vendor'), amount: String(r2(amt)), jobId: over ? '' : jobId, poId: po ? po.id : '', overhead: over, paid: /^(y|yes|true|1|paid)$/i.test(g(r, 'paid')), note: g(r, 'note') || (good ? 'Imported bill' : 'Imported bill - job not found, pick the job'), source: 'bill', status: good ? 'ok' : 'review', bankKey: key });
   });
   if (ok + rev) log('receipt', `Imported ${ok + rev} bills (${ok} applied to jobs${rev ? `, ${rev} to review` : ''})`);
   persist(); toast(`Applied ${ok}${rev ? `, ${rev} need a job (see Accounts)` : ''}${dup ? `, ${dup} already there` : ''}`); render();
@@ -494,13 +494,13 @@ const newBill = () => ({ vendor: '', ref: '', date: todayISO(), amount: '', jobI
 function renderBills() {
   if (bl.mode === 'form') return renderBillForm();
   const list = db.costs.filter(c => c.source === 'bill').sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  const owed = r2(list.filter(c => !c.paid).reduce((s, c) => s + num(c.amount), 0));
+  const owed = r2(list.filter(c => !c.paid && c.status !== 'review').reduce((s, c) => s + num(c.amount), 0));
   view.innerHTML = `<h2>Bills</h2>
     <div class="btns nomt"><button class="btn" data-action="bill-new">+ Create bill</button><button class="btn ghost" data-action="bill-upload">Import bill</button></div>
     <input type="file" id="billup" accept="image/*,.csv,text/csv" hidden>
     <p class="mute">Import a photo of a bill, or a CSV with many bills (date, vendor, amount, job, po, overhead, note). <a class="lnk" data-action="bills-template">Get the CSV template</a></p>` +
     (list.length ? `<div class="card totals"><div class="t"><span>Unpaid bills</span><span>${money(owed)}</span></div></div>` : '') +
-    (list.length ? list.map(c => `<div class="card" data-action="bill-open" data-id="${esc(c.id)}"><div class="row between"><div><b>${esc(c.vendor || 'Vendor')}</b> ${c.paid ? '<span class="pill">Paid</span>' : '<span class="pill warnp">Unpaid</span>'}</div><div class="big">${money(c.amount)}</div></div><div>${esc(c.overhead || !c.jobId ? 'Overhead' : jobLabel(c.jobId))}${c.poId ? ' &middot; ' + esc(poOf(c.poId).number || '') : ''}</div><div class="mute">${esc(c.date || '')}${c.ref ? ' &middot; #' + esc(c.ref) : ''}${c.note ? ' &middot; ' + esc(c.note.slice(0, 60)) : ''}</div></div>`).join('') : '<div class="card empty">No bills yet. Create one or upload a photo.</div>');
+    (list.length ? list.map(c => `<div class="card" data-action="bill-open" data-id="${esc(c.id)}"><div class="row between"><div><b>${esc(c.vendor || 'Vendor')}</b> ${c.paid ? '<span class="pill">Paid</span>' : '<span class="pill warnp">Unpaid</span>'}${c.status === 'review' ? ' <span class="pill warnp">Review</span>' : ''}</div><div class="big">${money(c.amount)}</div></div><div>${esc(c.overhead || !c.jobId ? 'Overhead' : jobLabel(c.jobId))}${c.poId ? ' &middot; ' + esc(poOf(c.poId).number || '') : ''}</div><div class="mute">${esc(c.date || '')}${c.ref ? ' &middot; #' + esc(c.ref) : ''}${c.note ? ' &middot; ' + esc(c.note.slice(0, 60)) : ''}</div></div>`).join('') : '<div class="card empty">No bills yet. Create one or upload a photo.</div>');
 }
 function renderBillForm() {
   const d = bl.draft;
@@ -558,10 +558,39 @@ function renderPL() {
 }
 
 /* ---------- Summary ---------- */
+const dayMs = 864e5, costTs = c => new Date((c.date || todayISO()) + 'T12:00:00').getTime();
+function jobLastActivity(j) {
+  const ts = [];
+  db.invoices.filter(i => i.jobId === j.id).forEach(i => { ts.push(i.created); if (i.paidOn) ts.push(new Date(i.paidOn + 'T12:00:00').getTime()); });
+  db.costs.filter(c => c.jobId === j.id).forEach(c => ts.push(costTs(c)));
+  const e = estById(j.estimateId); if (e && e.updated) ts.push(e.updated);
+  return ts.length ? Math.max(...ts) : 0;
+}
+function overallPLHTML() {
+  const now = new Date(), m0 = new Date(now.getFullYear(), now.getMonth(), 1).getTime(), y0 = new Date(now.getFullYear(), 0, 1).getTime();
+  const ok = db.costs.filter(c => c.status !== 'review'), pend = db.costs.filter(c => c.status === 'review');
+  const sum = a => r2(a.reduce((s, x) => s + x, 0)), cls = n => n < 0 ? 'neg' : 'posv';
+  const mInv = sum(db.invoices.filter(i => i.created >= m0).map(invTotal)), mCost = sum(ok.filter(c => costTs(c) >= m0).map(c => num(c.amount)));
+  const yInv = sum(db.invoices.filter(i => i.created >= y0).map(invTotal)), yCost = sum(ok.filter(c => costTs(c) >= y0).map(c => num(c.amount)));
+  const row = (a, b, c) => `<div class="t${c ? ' ' + c : ''}"><span>${a}</span><span>${b}</span></div>`;
+  return `<div class="card totals"><div class="mute">${now.toLocaleString('en-US', { month: 'long', year: 'numeric' })}</div>
+    <div class="t final"><span>Profit this month</span><span class="${cls(mInv - mCost)}">${money(mInv - mCost)}</span></div>${row('Invoiced', money(mInv))}${row('Costs', money(mCost))}
+    <div class="mute mt">Year to date</div>${row('Invoiced', money(yInv))}${row('Costs', money(yCost))}${row('Profit', `<span class="${cls(yInv - yCost)}">${money(yInv - yCost)}</span>`, 'final')}</div>
+    ${pend.length ? `<div class="card warn">${pend.length} cost${pend.length > 1 ? 's' : ''} (${money(sum(pend.map(c => num(c.amount))))}) still need review and are not counted. Open Accounts.</div>` : ''}`;
+}
+function activeJobsHTML() {
+  const cut = Date.now() - 30 * dayMs, list = db.jobs.map(j => ({ j, t: jobLastActivity(j) })).filter(x => x.t >= cut).sort((a, b) => b.t - a.t);
+  if (!list.length) return '<div class="card empty">No job activity in the last 30 days.</div>';
+  return list.map(({ j }) => { const billed = jobBilled(j.id), c = jobCosts(j.id), p = r2(billed - c), mg = billed ? p / billed * 100 : 0;
+    return `<div class="card" data-action="plopen" data-id="${esc(j.id)}"><div class="row between"><div><b>${esc(j.number)}</b> ${esc(custName(j.customerId))}</div><div class="big ${p < 0 ? 'neg' : 'posv'}">${money(p)}</div></div><div class="mute">${esc(j.name)}</div>
+      <div class="grid2 sm"><div>Contract<br><b>${money(jobContract(j))}</b></div><div>Invoiced<br><b>${money(billed)}</b></div><div>Costs<br><b>${money(c)}</b></div><div>Margin<br><b>${billed ? mg.toFixed(0) + '%' : '-'}</b></div></div></div>`; }).join('');
+}
 function renderSummary() {
   const rows = db.activity.slice(-25).reverse();
   view.innerHTML = `
-    <h2>Last 25 activities</h2>
+    <h2>Profit &amp; Loss</h2>${overallPLHTML()}
+    <h3>Active jobs (last 30 days)</h3>${activeJobsHTML()}
+    <h2 class="mt14">Last 25 activities</h2>
     <div class="card">${rows.length ? rows.map(a => `<div class="act"><span class="dot"></span><div><div>${esc(a.text)}</div><div class="mute">${esc(a.user)} &middot; ${esc(when(a.ts))}</div></div></div>`).join('')
       : '<div class="empty">Nothing yet. Create your first estimate.</div>'}</div>
     <div class="btns"><button class="btn" data-action="newest">+ New estimate</button></div>`;
