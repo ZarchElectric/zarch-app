@@ -11,7 +11,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const when = ts => new Date(ts).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const longDate = ts => new Date(ts).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 const todayISO = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-const BUILD = '2026-12-18 p';
+const BUILD = '2026-12-18 q';
 const COMPANY = { name: 'Zarch Electric', legal: 'Zarch Electrical Contractors LLC', a1: '660 Cottonmouth Drive', a2: 'Osteen, FL 32764', phone: '(407) 505-8895', email: 'admin@zarchelectric.com' };
 const DEFAULT_TERMS = 'This proposal is valid for 30 days from the date above.\nPrices are based on the scope described. Changes to the scope may change the price.';
 
@@ -567,14 +567,18 @@ function jobLastActivity(j) {
   return ts.length ? Math.max(...ts) : 0;
 }
 function overallPLHTML() {
-  const now = new Date(), m0 = new Date(now.getFullYear(), now.getMonth(), 1).getTime(), y0 = new Date(now.getFullYear(), 0, 1).getTime();
+  const now = new Date(), m0 = new Date(now.getFullYear(), now.getMonth(), 1).getTime(), p0 = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime(), y0 = new Date(now.getFullYear(), 0, 1).getTime(), s0 = new Date(2026, 3, 1).getTime();
   const ok = db.costs.filter(c => c.status !== 'review'), pend = db.costs.filter(c => c.status === 'review');
   const sum = a => r2(a.reduce((s, x) => s + x, 0)), cls = n => n < 0 ? 'neg' : 'posv';
   const mInv = sum(db.invoices.filter(i => i.created >= m0).map(invTotal)), mCost = sum(ok.filter(c => costTs(c) >= m0).map(c => num(c.amount)));
+  const lInv = sum(db.invoices.filter(i => i.created >= p0 && i.created < m0).map(invTotal)), lCost = sum(ok.filter(c => costTs(c) >= p0 && costTs(c) < m0).map(c => num(c.amount)));
+  const sInv = sum(db.invoices.filter(i => i.created >= s0).map(invTotal)), sCost = sum(ok.filter(c => costTs(c) >= s0).map(c => num(c.amount)));
   const yInv = sum(db.invoices.filter(i => i.created >= y0).map(invTotal)), yCost = sum(ok.filter(c => costTs(c) >= y0).map(c => num(c.amount)));
   const row = (a, b, c) => `<div class="t${c ? ' ' + c : ''}"><span>${a}</span><span>${b}</span></div>`;
   return `<div class="card totals"><div class="mute">${now.toLocaleString('en-US', { month: 'long', year: 'numeric' })}</div>
     <div class="t final"><span>Profit this month</span><span class="${cls(mInv - mCost)}">${money(mInv - mCost)}</span></div>${row('Invoiced', money(mInv))}${row('Costs', money(mCost))}
+    <div class="t"><span>Profit last month (${new Date(p0).toLocaleString('en-US', { month: 'long' })})</span><span class="${cls(lInv - lCost)}">${money(lInv - lCost)}</span></div>
+    <div class="t"><span>Profit since partnership (4/1)</span><span class="${cls(sInv - sCost)}">${money(sInv - sCost)}</span></div>
     <div class="mute mt">Year to date</div>${row('Invoiced', money(yInv))}${row('Costs', money(yCost))}${row('Profit', `<span class="${cls(yInv - yCost)}">${money(yInv - yCost)}</span>`, 'final')}</div>
     ${pend.length ? `<div class="card warn">${pend.length} cost${pend.length > 1 ? 's' : ''} (${money(sum(pend.map(c => num(c.amount))))}) still need review and are not counted. Open Accounts.</div>` : ''}`;
 }
